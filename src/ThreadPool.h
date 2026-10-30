@@ -10,7 +10,7 @@
 
 namespace ou::http {
 
-// Thread pool to run handlers on (so they don't block the event loop)
+// Runs offload() work so it doesn't block the event loop
 class ThreadPool {
 public:
 	explicit ThreadPool(unsigned threadCount);

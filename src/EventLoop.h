@@ -51,11 +51,11 @@ private:
 	enum class State : uint8_t { Handshaking, Reading, Suspended, Writing };
 
 	struct Connection {
-		Connection(UniqueFd socket, const sockaddr_in &peer, size_t maxRequestBytes)
-				: fd(std::move(socket)), address(peer), reader(maxRequestBytes), lastActivity(std::chrono::steady_clock::now()) {}
+		Connection(UniqueFd socket, const sockaddr_in &clientAddr, size_t maxRequestBytes)
+				: fd(std::move(socket)), clientAddr(clientAddr), reader(maxRequestBytes), lastActivity(std::chrono::steady_clock::now()) {}
 
 		UniqueFd fd;
-		sockaddr_in address{};
+		sockaddr_in clientAddr{};
 		RequestReader reader;
 		std::chrono::steady_clock::time_point lastActivity;
 		State state = State::Handshaking;

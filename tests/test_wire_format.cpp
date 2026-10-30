@@ -23,7 +23,7 @@ static_assert(methodToString(Method::PATCH) == "PATCH");
 static_assert(defaultReasonPhrase(404) == "Not Found");
 static_assert(defaultReasonPhrase(999) == "Unknown");
 
-BOOST_AUTO_TEST_SUITE(http_types)
+BOOST_AUTO_TEST_SUITE(wire_format)
 
 BOOST_AUTO_TEST_CASE(test_request_parsing) {
 	RequestReader reader(1024);

@@ -66,9 +66,9 @@ void EventLoop::run(const std::stop_token &stop) {
 
 void EventLoop::acceptReady() {
 	while (true) {
-		sockaddr_in address{};
+		sockaddr_in clientAddr{};
 
-		std::expected<UniqueFd, std::error_code> client = acceptClient(context_.listenSocket, address);
+		std::expected<UniqueFd, std::error_code> client = acceptClient(context_.listenSocket, clientAddr);
 		if (!client) {
 			log::warn("Failed to accept connection: {}", client.error().message());
 			pauseAccepting();
@@ -79,11 +79,11 @@ void EventLoop::acceptReady() {
 
 		const int clientSocket = client->get();
 		if (!setNonBlocking(clientSocket, true) || !poller_.add(clientSocket, Interest::Read)) {
-			log::warn("Failed to set up connection from {}", addressToString(address));
+			log::warn("Failed to set up connection from {}", addressToString(clientAddr));
 			continue;
 		}
 
-		const auto connection = connections_.try_emplace(clientSocket, std::move(*client), address, context_.maxRequestBytes).first;
+		const auto connection = connections_.try_emplace(clientSocket, std::move(*client), clientAddr, context_.maxRequestBytes).first;
 
 		// Start the handshake now rather than waiting for a wakeup that a TLS client will not send
 		advanceOrClose(connection);
@@ -186,7 +186,7 @@ EventLoop::Next EventLoop::afterRead(Connection &connection, RequestReader::Stat
 		return waitFor(connection, Interest::Read);
 
 	case Rejected:
-		beginWrite(connection, context_.dispatcher.reject(connection.reader.rejectStatus(), connection.address));
+		beginWrite(connection, context_.dispatcher.reject(connection.reader.rejectStatus(), connection.clientAddr));
 		return Next::Continue;
 
 	case Complete:
@@ -200,7 +200,7 @@ EventLoop::Next EventLoop::runHandler(Connection &connection) {
 	connection.generation = nextGeneration_++;
 
 	runningRequest_ = RequestId{ .fd = connection.fd.get(), .generation = connection.generation };
-	Task<Response> task = context_.dispatcher.serve(connection.request, connection.address);
+	Task<Response> task = context_.dispatcher.serve(connection.request, connection.clientAddr);
 	runningRequest_ = {};
 
 	if (task.done()) {
@@ -311,7 +311,7 @@ void EventLoop::sweepIdle() {
 
 		const bool midRequest = connection->second.reader.endOfInput() == RequestReader::Status::Rejected;
 		if (midRequest)
-			log::warn("Closing idle connection from {}", addressToString(connection->second.address));
+			log::warn("Closing idle connection from {}", addressToString(connection->second.clientAddr));
 		connection = close(connection);
 	}
 }
