@@ -12,7 +12,7 @@ namespace ou::http {
 inline constexpr std::chrono::milliseconds kPollTimeout{ 100 };
 inline constexpr std::chrono::milliseconds kAcceptRetryDelay{ 10 };
 
-// What a connection loop borrows from its Transport, which outlives it
+// What a connection loop borrows from its Server::Impl, which outlives it
 struct LoopContext {
 	int listenSocket = -1;
 	size_t maxRequestBytes = 0;

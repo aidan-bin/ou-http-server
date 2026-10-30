@@ -12,8 +12,6 @@
 
 namespace ou::http {
 
-class Transport;
-
 class Server {
 public:
 	enum class Model : uint8_t { ThreadPerConnection, EventLoop };
@@ -59,9 +57,11 @@ public:
 	[[nodiscard]] uint16_t port() const noexcept;
 
 private:
-	explicit Server(std::unique_ptr<Transport> transport);
+	class Impl;
 
-	std::unique_ptr<Transport> transport_;
+	explicit Server(std::unique_ptr<Impl> impl);
+
+	std::unique_ptr<Impl> impl_;
 };
 
 } // namespace ou::http

@@ -1,6 +1,5 @@
 #include "ou/http/Server.h"
-#include "Dispatcher.h"
-#include "Transport.h"
+#include "ServerImpl.h"
 
 #include <expected>
 #include <memory>
@@ -8,21 +7,20 @@
 
 namespace ou::http {
 
-Server::Server(std::unique_ptr<Transport> transport) : transport_(std::move(transport)) {}
+Server::Server(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 
 Server::Server(Server &&) noexcept = default;
 
 Server::~Server() = default;
 
 std::expected<Server, Error> Server::start(const Config &config, Router router) {
-	std::expected<std::unique_ptr<Transport>, Error> transport
-			= Transport::start(config, Dispatcher(config.keepAlive, config.logRequests, std::move(router)));
-	if (!transport)
-		return std::unexpected(std::move(transport).error());
+	std::expected<std::unique_ptr<Impl>, Error> impl = Impl::start(config, std::move(router));
+	if (!impl)
+		return std::unexpected(std::move(impl).error());
 
-	return Server(*std::move(transport));
+	return Server(*std::move(impl));
 }
 
-uint16_t Server::port() const noexcept { return transport_->port(); }
+uint16_t Server::port() const noexcept { return impl_->port(); }
 
 } // namespace ou::http

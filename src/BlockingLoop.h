@@ -21,8 +21,8 @@ public:
 	void run(const std::stop_token &stop);
 
 private:
-	// Empty on timeout or error. Polls rather than blocking in accept() so the worker notices stop() on
-	// its own; see ~Transport
+	// Empty on timeout or error. Polls rather than blocking in accept() so the worker notices a stop request on
+	// its own; see ~Impl
 	[[nodiscard]] UniqueFd acceptOne(sockaddr_in &clientAddr) const;
 
 	// Never throws, and never closes the socket

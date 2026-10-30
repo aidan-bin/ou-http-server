@@ -1,4 +1,4 @@
-#include "Transport.h"
+#include "ServerImpl.h"
 #include "BlockingLoop.h"
 #include "EventLoop.h"
 #include "Listener.h"
@@ -28,7 +28,7 @@ namespace {
 
 } // namespace
 
-std::expected<std::unique_ptr<Transport>, Error> Transport::start(const Server::Config &config, Dispatcher dispatcher) {
+std::expected<std::unique_ptr<Server::Impl>, Error> Server::Impl::start(const Config &config, Router router) {
 	if (std::optional<Error> invalid = sConfigError(config))
 		return std::unexpected(std::move(*invalid));
 
@@ -48,10 +48,11 @@ std::expected<std::unique_ptr<Transport>, Error> Transport::start(const Server::
 
 	log::info("Server socket {} bound and listening on port {} with {} threads...", listener->socket.get(), listener->port,
 	          config.threadCount);
-	return std::make_unique<Transport>(config, std::move(io), std::move(*listener), std::move(dispatcher));
+	return std::make_unique<Impl>(config, std::move(io), std::move(*listener),
+	                              Dispatcher(config.keepAlive, config.logRequests, std::move(router)));
 }
 
-Transport::Transport(const Server::Config &config, std::unique_ptr<SocketIo> io, Listener listener, Dispatcher dispatcher)
+Server::Impl::Impl(const Config &config, std::unique_ptr<SocketIo> io, Listener listener, Dispatcher dispatcher)
 		: listenSocket_(std::move(listener.socket)), port_(listener.port), io_(std::move(io)),
 			pool_(config.offloadThreads > 0 ? std::make_unique<ThreadPool>(config.offloadThreads) : nullptr), dispatcher_(std::move(dispatcher)),
 			model_(config.model), context_{ .listenSocket = listenSocket_.get(),
@@ -64,7 +65,7 @@ Transport::Transport(const Server::Config &config, std::unique_ptr<SocketIo> io,
 		threads_.emplace_back([this](const std::stop_token &stop) { run(stop); });
 }
 
-Transport::~Transport() {
+Server::Impl::~Impl() {
 	log::info("Stopping server...");
 	if (pool_)
 		pool_->stop();
@@ -74,14 +75,14 @@ Transport::~Transport() {
 	log::info("Server stopped");
 }
 
-void Transport::run(const std::stop_token &stop) {
+void Server::Impl::run(const std::stop_token &stop) {
 	// A write to a closed peer returns EPIPE instead of killing the process
 	sigset_t pipe{};
 	sigemptyset(&pipe);
 	sigaddset(&pipe, SIGPIPE);
 	(void)pthread_sigmask(SIG_BLOCK, &pipe, nullptr);
 
-	if (model_ == Server::Model::EventLoop) {
+	if (model_ == Model::EventLoop) {
 		EventLoop loop(context_);
 		loop.run(stop);
 		return;

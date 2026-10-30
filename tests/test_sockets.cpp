@@ -19,7 +19,7 @@
 using namespace ou::http;
 using namespace std::chrono_literals;
 
-BOOST_AUTO_TEST_SUITE(transport)
+BOOST_AUTO_TEST_SUITE(sockets)
 
 BOOST_AUTO_TEST_CASE(test_unique_fd_closes_once) {
 	UniqueFd fd(::open("/dev/null", O_RDONLY));
