@@ -296,7 +296,7 @@ EventLoop::ConnectionMap::iterator EventLoop::close(ConnectionMap::iterator conn
 	(void)poller_.remove(clientSocket);
 	context_.io.discardSession(clientSocket);
 
-	return connections_.erase(connection); // Closes connection in the UniqueFd destructor
+	return connections_.erase(connection);
 }
 
 void EventLoop::sweepIdle() {

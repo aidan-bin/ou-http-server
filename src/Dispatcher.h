@@ -9,8 +9,7 @@
 
 namespace ou::http {
 
-// Turns a parsed request into a finished response, and answers requests that never parsed.
-// Immutable, so every loop thread shares one.
+// Turns parsed requests into finished responses and answers ones that never parsed
 class Dispatcher {
 public:
 	Dispatcher(bool keepAlive, bool logRequests, Router router);

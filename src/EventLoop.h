@@ -28,7 +28,6 @@
 
 namespace ou::http {
 
-// One per worker thread; owns each connection
 class EventLoop {
 public:
 	explicit EventLoop(LoopContext context);
@@ -105,7 +104,6 @@ private:
 	// Returns the following connection for iteration
 	ConnectionMap::iterator close(ConnectionMap::iterator connection);
 
-	// Closes idle connections
 	void sweepIdle();
 
 	void pauseAccepting();

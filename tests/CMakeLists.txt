@@ -17,6 +17,5 @@ target_compile_definitions(test_http PRIVATE TEST_CERT_DIR="${PROJECT_SOURCE_DIR
 foreach(source IN LISTS TEST_SUITE_SOURCES)
 	string(REGEX REPLACE "^test_(.*)\\.cpp$" "\\1" suite ${source})
 	add_test(NAME ${suite} COMMAND test_http --run_test=${suite})
-	# Fallback for deadlocks/hangs
 	set_tests_properties(${suite} PROPERTIES TIMEOUT 60)
 endforeach()

@@ -14,7 +14,6 @@ namespace ou::http {
 
 namespace detail {
 
-	// The calling thread's event loop, which the awaiters below suspend on (see Awaitables.cpp)
 	[[nodiscard]] bool onEventLoop() noexcept;
 	[[nodiscard]] bool canOffload() noexcept;
 	void resumeAt(std::chrono::steady_clock::time_point deadline, std::coroutine_handle<> coroutine);
@@ -22,7 +21,6 @@ namespace detail {
 
 } // namespace detail
 
-// Suspends a handler until a deadline on its event loop (sleeps the thread if not on an event loop)
 class SleepAwaiter {
 public:
 	explicit SleepAwaiter(std::chrono::milliseconds duration) : deadline_(std::chrono::steady_clock::now() + duration) {}
@@ -42,7 +40,6 @@ private:
 	std::chrono::steady_clock::time_point deadline_;
 };
 
-// Runs work on the offload pool and resumes the handler with its result (runs inline if not on an event loop)
 template <typename R>
 class OffloadAwaiter {
 public:
@@ -80,10 +77,10 @@ private:
 	std::shared_ptr<std::expected<R, std::exception_ptr>> result_ = std::make_shared<std::expected<R, std::exception_ptr>>();
 };
 
-// Suspends the handler for duration
+// Suspends the handler for duration; sleeps the thread if not on an event loop
 [[nodiscard]] inline SleepAwaiter sleepFor(std::chrono::milliseconds duration) { return SleepAwaiter(duration); }
 
-// Runs work off the event loop; returns what work returns
+// Runs work on the offload pool and returns its result; runs inline if not on an event loop
 template <typename F>
 [[nodiscard]] auto offload(F work) {
 	return OffloadAwaiter<std::invoke_result_t<F &>>(std::move(work));

@@ -20,7 +20,6 @@ def to_ms(value):
 	return float(number) * {"us": 1e-3, "ms": 1, "s": 1e3, "m": 6e4}[unit]
 
 def parse_wrk(out):
-	# Non-2xx means we benchmarked the wrong path
 	if "Non-2xx" in out:
 		sys.exit(f"wrk saw non-2xx responses; check the path:\n{out}")
 	rps = float(re.search(r"Requests/sec:\s+([\d.]+)", out)[1])
@@ -132,7 +131,7 @@ def main():
 	parser.add_argument("-t", "--threads", type=int, default=4, help="wrk threads (with the server's 4, keep under the core count)")
 	parser.add_argument("-d", "--duration", type=int, default=10, help="Seconds per run")
 	parser.add_argument("-r", "--reps", type=int, default=3, help="Runs per model; the median is reported")
-	parser.add_argument("-p", "--path", default="/file1.txt", help="Request path, e.g. '/sleep?ms=10' for a blocking handler")
+	parser.add_argument("-p", "--path", default="/file1.txt", help="Request path, e.g. '/sleep?ms=10' for the coroutine handler")
 	parser.add_argument("--disk", action="store_true", help="Serve files from disk rather than preloaded into memory")
 	parser.add_argument("--skip-symlink-check", action="store_true", help="Skip per-request symlink resolution, as nginx does by default")
 	parser.add_argument("--offload-threads", type=int, default=0, help="Also run the event loop with an offload pool this size")

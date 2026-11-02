@@ -46,8 +46,7 @@ std::expected<std::unique_ptr<Server::Impl>, Error> Server::Impl::start(const Co
 	if (!listener)
 		return std::unexpected(std::move(listener).error());
 
-	log::info("Server socket {} bound and listening on port {} with {} threads...", listener->socket.get(), listener->port,
-	          config.threadCount);
+	log::info("Listening on port {} with {} threads", listener->port, config.threadCount);
 	return std::make_unique<Impl>(config, std::move(io), std::move(*listener),
 	                              Dispatcher(config.keepAlive, config.logRequests, std::move(router)));
 }
@@ -66,7 +65,7 @@ Server::Impl::Impl(const Config &config, std::unique_ptr<SocketIo> io, Listener 
 }
 
 Server::Impl::~Impl() {
-	log::info("Stopping server...");
+	log::info("Stopping server");
 	if (pool_)
 		pool_->stop();
 	for (std::jthread &thread : threads_)

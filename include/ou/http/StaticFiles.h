@@ -12,19 +12,17 @@
 
 namespace ou::http {
 
-// Serves files under a directory; attach it with Router::fallback()
+// Serves files under a directory
 class StaticFiles {
 public:
 	struct Config {
 		std::filesystem::path directory;
 		bool enableDirectoryIndexing = false;
 
-		// Loads files into memory at creation (up to this many bytes total). 0 disables.
-		// Files that don't fit are served from disk. Changes on disk afterwards are not seen.
+		// Total bytes of files loaded into memory at creation, which then ignore changes on disk; 0 disables
 		size_t preloadBytes = 0;
 
-		// Skips resolving symlinks on each disk request. ".." is still rejected, but a symlink inside the
-		// directory can point anywhere.
+		// Skips resolving symlinks on each disk request; ".." is still rejected, but a symlink inside can point anywhere
 		bool skipSymlinkCheck = false;
 	};
 
@@ -35,7 +33,7 @@ public:
 	[[nodiscard]] Response operator()(const Request &request) const;
 
 private:
-	struct State; // Shared and immutable, so a copy (a Handler is copied into the Router) is cheap
+	struct State;
 
 	explicit StaticFiles(std::shared_ptr<const State> state) : state_(std::move(state)) {}
 

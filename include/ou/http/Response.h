@@ -10,7 +10,6 @@
 
 namespace ou::http {
 
-// HTTP field names are case-insensitive
 using Headers = std::map<std::string, std::string, CaseInsensitiveLess>;
 
 [[nodiscard]] constexpr std::string_view defaultReasonPhrase(int statusCode) {

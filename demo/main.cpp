@@ -18,7 +18,6 @@ std::chrono::milliseconds sDemoDuration(int ms) { return std::chrono::millisecon
 ou::http::Router sBuildRouter(const demo::Args &args, ou::http::StaticFiles files) {
 	using namespace ou::http;
 
-	// Short-circuits writes before routing, e.g., PUT /kv
 	const auto readOnly = [](Request &request) -> std::optional<Response> {
 		if (request.method == Method::GET || request.method == Method::HEAD)
 			return std::nullopt;

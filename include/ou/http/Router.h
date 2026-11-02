@@ -18,7 +18,6 @@
 
 namespace ou::http {
 
-// Function or coroutine that handles a request and returns a response
 using Handler = std::function<Task<Response>(const Request &)>;
 
 // A Handler, or a lambda taking Extractors and returning anything IntoResponse (wrapped by extracting())
@@ -34,7 +33,7 @@ struct AnyHandler {
 	Handler handler;
 };
 
-// A handler for one method of a route, made by get(), put() and so on
+// A handler for one method of a route, made by get(), put(), and so on
 struct MethodHandler {
 	Method method;
 	Handler handler;
@@ -47,16 +46,15 @@ inline MethodHandler put(AnyHandler handler) { return { Method::PUT, std::move(h
 inline MethodHandler patch(AnyHandler handler) { return { Method::PATCH, std::move(handler.handler) }; }
 inline MethodHandler del(AnyHandler handler) { return { Method::DELETE, std::move(handler.handler) }; } // delete is a keyword
 
-// Maps requests to handlers. Built up front, then handed to a Server, which does not change it.
 class Router {
 public:
-	// An exact path, or a pattern if it has {name} segments. Re-registering a method on an exact path replaces its handler.
+	// An exact path, or a pattern if it has {name} segments; re-registering a method on an exact path replaces its handler
 	Router &route(const std::string &path, std::same_as<MethodHandler> auto... handlers) {
 		(addRoute(path, std::move(handlers)), ...);
 		return *this;
 	}
 
-	// A regex, which may also use {name} segments. Patterns are tried in registration order and the first match wins.
+	// A regex, which may also use {name} segments; patterns are tried in registration order and the first match wins
 	Router &pattern(const std::string &pattern, std::same_as<MethodHandler> auto... handlers) {
 		(addPattern(pattern, std::move(handlers)), ...);
 		return *this;
@@ -69,7 +67,7 @@ public:
 	Router &fallback(Handler handler);
 
 	// Each middleware's before(), then the exact path, then patterns, then 405 if the path has routes for other methods,
-	// then the fallback, then every middleware's after(). May finish later if the handler suspends.
+	// then the fallback, then every middleware's after(); may finish later if the handler suspends
 	[[nodiscard]] Task<Response> handle(Request &request) const;
 
 	// Runs every middleware's after() and drops the body for HEAD; also for a response to a request that never parsed

@@ -29,8 +29,7 @@ public:
 	// The status code to answer with; only meaningful after Rejected
 	[[nodiscard]] int rejectStatus() const noexcept { return rejectStatus_; }
 
-	// Moves the request out; only valid after Complete.
-	// Its views last until the next consume() or next().
+	// Moves the request out after Complete; its views last until the next consume() or next()
 	[[nodiscard]] Request take();
 
 	// Drops the finished request and reports on whatever followed it

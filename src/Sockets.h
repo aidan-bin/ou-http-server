@@ -20,7 +20,6 @@ struct Listener {
 // A non-blocking TCP listener on every interface, so an accept loop can poll for shutdown
 [[nodiscard]] std::expected<Listener, Error> openListener(uint16_t port);
 
-// inet_ntoa returns a shared static buffer, so worker threads need this instead
 [[nodiscard]] std::string addressToString(const sockaddr_in &address);
 
 [[nodiscard]] bool setNonBlocking(int fd, bool enable);

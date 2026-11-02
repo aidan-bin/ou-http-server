@@ -29,7 +29,6 @@ public:
 
 		// Requests over this limit are rejected with 413
 		size_t maxRequestBytes = size_t{ 1024 } * 1024;
-		// Closes a connection idle for this long
 		std::chrono::seconds idleTimeout{ 10 };
 
 		bool keepAlive = true;
@@ -43,7 +42,7 @@ public:
 		TlsConfig tls;
 	};
 
-	// Fails on a config that could never serve or a port that cannot be opened; takes ownership of the router
+	// Fails on a config that could never serve or a port that cannot be opened
 	[[nodiscard]] static std::expected<Server, Error> start(const Config &config, Router router = {});
 
 	Server(const Server &) = delete;
@@ -51,7 +50,6 @@ public:
 	Server(Server &&) noexcept;
 	Server &operator=(Server &&) = delete;
 
-	// Stops the offload pool first, then the loops, then closes the listening socket
 	~Server();
 
 	[[nodiscard]] uint16_t port() const noexcept;

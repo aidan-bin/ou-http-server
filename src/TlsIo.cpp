@@ -16,8 +16,7 @@ namespace {
 	// Large transfers are chunked since SSL_write() only takes an int
 	constexpr size_t kMaxTransfer = static_cast<size_t>(std::numeric_limits<int>::max());
 
-	// Each connection's TLS session, by fd.
-	// Thread-local needs no lock since a connection never leaves its thread.
+	// Each connection's TLS session by fd; thread-local needs no lock, as a connection never leaves its thread
 	thread_local std::unordered_map<int, SSL *> g_sessions;
 
 	SSL *sSession(int clientSocket) {

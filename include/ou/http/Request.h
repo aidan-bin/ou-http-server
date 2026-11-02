@@ -25,8 +25,7 @@ struct Request {
 
 	std::optional<sockaddr_in> clientAddr;
 
-	// Pattern route capture groups as (offset, length) into path.
-	// Offsets, not string_views: with SSO, views would not survive a Request move.
+	// Pattern route capture groups as (offset, length) into path, so they stay valid when the Request moves
 	std::vector<std::pair<size_t, size_t>> pathParams;
 	// Names of groups 1.. of a {name} route; views the route, which outlives the request
 	std::span<const std::string> pathParamNames;

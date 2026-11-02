@@ -11,8 +11,7 @@
 
 namespace ou::http {
 
-// One per worker thread, serving one blocking connection at a time: a keep-alive connection holds
-// its thread until it closes, so threadCount caps how many clients can be served at once
+// Serves one connection at a time until it closes, so threadCount caps concurrent clients
 class BlockingLoop {
 public:
 	explicit BlockingLoop(LoopContext context);
@@ -21,8 +20,7 @@ public:
 	void run(const std::stop_token &stop);
 
 private:
-	// Empty on timeout or error. Polls rather than blocking in accept() so the worker notices a stop request on
-	// its own; see ~Impl
+	// Polls rather than blocking in accept() so the worker notices a stop request; empty on timeout or error
 	[[nodiscard]] UniqueFd acceptOne(sockaddr_in &clientAddr) const;
 
 	// Never throws, and never closes the socket

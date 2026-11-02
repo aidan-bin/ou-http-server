@@ -31,7 +31,7 @@ template <std::integral T>
 	return value;
 }
 
-// Decodes %XX escapes; invalid escapes are left verbatim. '+' means space only in query/form data
+// Decodes %XX escapes, leaving invalid ones verbatim; plusAsSpace is for query and form data only
 [[nodiscard]] std::string percentDecode(std::string_view input, bool plusAsSpace = true);
 
 // Escapes everything outside the unreserved set, leaving '/' intact so a path stays a path

@@ -10,7 +10,6 @@
 
 namespace ou::http {
 
-// Wraps routing: before() sees each request first, after() sees each final response
 class Middleware {
 public:
 	Middleware() = default;
@@ -20,7 +19,7 @@ public:
 	Middleware &operator=(Middleware &&) = delete;
 	virtual ~Middleware() = default;
 
-	// Runs before routing. Return a response to answer with it and skip routing; may modify `request`
+	// Runs before routing and may modify `request`; a returned response skips routing
 	virtual std::optional<Response> before(Request & /*request*/) { return std::nullopt; }
 
 	// Runs after every request (including short-circuited and rejected ones); may modify the final `response`

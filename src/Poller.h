@@ -17,8 +17,7 @@ struct ReadyEvent {
 	bool woken = false;
 };
 
-// Waits on many sockets at once: epoll on Linux, kqueue on macOS/BSD, chosen at compile time.
-// Level-triggered, so one read per wakeup is enough: what is left over is reported again next time.
+// Waits on many sockets at once with epoll or kqueue; level-triggered, so leftover bytes are reported again
 class Poller {
 public:
 	Poller();
@@ -43,7 +42,7 @@ private:
 	static constexpr size_t kMaxEvents = 64;
 
 	UniqueFd queue_;
-	UniqueFd wakeFd_; // epoll only (kqueue needs no fd)
+	UniqueFd wakeFd_; // epoll only
 	std::vector<ReadyEvent> ready_;
 };
 

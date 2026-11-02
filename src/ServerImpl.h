@@ -17,11 +17,8 @@
 
 namespace ou::http {
 
-// Everything a running Server owns, kept out of the public header: the dispatcher, the listening socket, the plain
-// or TLS socket I/O, one connection loop per thread, and the event-loop model's offload pool
 class Server::Impl {
 public:
-	// Fails on a config that could never serve, or if the port cannot be opened; else starts config.threadCount loops
 	[[nodiscard]] static std::expected<std::unique_ptr<Impl>, Error> start(const Config &config, Router router);
 
 	// Use start(): this takes the resources it has already opened
@@ -39,7 +36,7 @@ public:
 private:
 	void run(const std::stop_token &stop);
 
-	UniqueFd listenSocket_; // Shared by every loop
+	UniqueFd listenSocket_;
 	uint16_t port_;
 	std::unique_ptr<SocketIo> io_;
 	std::unique_ptr<ThreadPool> pool_; // Event loop only

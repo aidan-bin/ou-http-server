@@ -122,7 +122,7 @@ BOOST_DATA_TEST_CASE(test_keep_alive, bdata::make(kModels), model) {
 		BOOST_CHECK(both.ends_with("bbbb"));
 	}
 
-	{ // Connection: close is honoured, and the server really closes
+	{ // Connection: close is honored, and the server really closes
 		const Client client(port);
 		client.send("GET /a.txt HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
 		BOOST_CHECK(client.receive().contains("Connection: close"));

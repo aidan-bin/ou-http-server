@@ -2,5 +2,5 @@ services:
   server:
     build: .
     volumes:
-      - .:/app  # Mount project directory into the container
+      - .:/app
     privileged: true  # perf for ./bench.py --docker --flame

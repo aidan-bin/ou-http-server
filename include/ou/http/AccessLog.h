@@ -12,8 +12,7 @@
 
 namespace ou::http {
 
-// Batches entries and appends them by path on each flush, so a log rotated or removed externally is
-// simply recreated
+// Batches entries and appends them by path on each flush, so external rotation needs no reopen
 class AccessLog final : public Middleware {
 public:
 	struct Config {

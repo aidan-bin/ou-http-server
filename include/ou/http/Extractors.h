@@ -52,7 +52,6 @@ struct PathKey {
 // An index has no name, so N is 1
 PathKey(size_t) -> PathKey<1>;
 
-// Value types supported by Query, Header and Path
 template <typename T>
 concept ParamType = std::same_as<T, std::string> || std::integral<T>;
 
@@ -71,7 +70,7 @@ namespace detail {
 
 } // namespace detail
 
-// Required query parameter Name, parsed as T; 400 if missing, empty or malformed
+// Required query parameter Name, parsed as T; 400 if missing, empty, or malformed
 template <FixedString Name, ParamType T = std::string>
 struct Query {
 	T value;
@@ -87,7 +86,7 @@ struct Query {
 	}
 };
 
-// Required request header Name, parsed as T; 400 if missing, empty or malformed
+// Required request header Name, parsed as T; 400 if missing, empty, or malformed
 template <FixedString Name, ParamType T = std::string>
 struct Header {
 	T value;
@@ -134,7 +133,7 @@ namespace detail {
 		}
 	}
 
-	// What a handler returned, as a Response task: a value, or a task of one (which only needs a frame to convert)
+	// Converts whatever a handler returned, a value or a Task of one, to a Task<Response>
 	template <IntoResponse R>
 	Task<Response> toResponseTask(R result) {
 		return intoResponse(std::move(result));
@@ -164,8 +163,7 @@ namespace detail {
 
 } // namespace detail
 
-// Adapts a lambda taking Extractors (and optionally const Request &) to a request handler, without a coroutine frame.
-// It may return anything IntoResponse, or a Task of it.
+// Adapts a lambda taking Extractors (and optionally const Request &) to a Handler; it may return anything IntoResponse, or a Task of it
 template <typename F>
 [[nodiscard]] auto extracting(F handler) {
 	return detail::extracting(std::move(handler), &F::operator());

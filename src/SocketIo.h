@@ -23,8 +23,7 @@ public:
 	SocketIo &operator=(SocketIo &&) = delete;
 	virtual ~SocketIo() = default;
 
-	// Call once per new connection before reading; a no-op for plain sockets.
-	// A TLS handshake still in flight reports WantRead/WantWrite and resumes on the next call.
+	// Call once per new connection before reading; an unfinished TLS handshake reports WantRead/WantWrite and resumes on the next call
 	virtual IoStatus handshake(int clientSocket) = 0;
 
 	virtual IoResult read(int clientSocket, std::span<char> buffer) = 0;
@@ -41,8 +40,7 @@ public:
 	// Releases whatever the handler holds for this socket; caller owns the fd and closes it
 	virtual void discardSession(int clientSocket) = 0;
 
-	// Unlike write(), retries until everything is sent.
-	// Blocking sockets only: on a non-blocking one it gives up at the first WantWrite.
+	// Retries until everything is sent; on a non-blocking socket it gives up at the first WantWrite
 	IoResult writeAll(int clientSocket, std::string_view data) {
 		size_t written = 0;
 		while (written < data.size()) {

@@ -23,7 +23,6 @@ template <typename T, typename E>
 	return result ? intoResponse(*std::move(result)) : intoResponse(std::move(result).error());
 }
 
-// A type a handler may return
 template <typename T>
 concept IntoResponse = requires(T value) {
 	{ intoResponse(std::move(value)) } -> std::same_as<Response>;

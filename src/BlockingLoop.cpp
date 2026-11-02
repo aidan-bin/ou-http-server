@@ -60,7 +60,7 @@ void BlockingLoop::run(const std::stop_token &stop) {
 			log::error("Unhandled exception of unknown type while serving client");
 		}
 
-		context_.io.discardSession(clientSocket.get()); // UniqueFd closes the fd
+		context_.io.discardSession(clientSocket.get());
 	}
 }
 
@@ -108,7 +108,7 @@ RequestReader::Status BlockingLoop::readRequest(int clientSocket, RequestReader 
 	while (status == RequestReader::Status::NeedMore) {
 		const IoResult result = context_.io.read(clientSocket, chunk);
 		if (result.status != IoStatus::Ok)
-			return reader.endOfInput(); // Timed out or the peer went away
+			return reader.endOfInput();
 
 		status = reader.consume({ chunk.data(), result.bytes });
 	}

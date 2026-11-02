@@ -16,12 +16,11 @@ public:
 
 	[[nodiscard]] std::optional<std::string> get(const std::string &key) const;
 
-	// Returns true if removed
 	bool remove(const std::string &key);
 
 	[[nodiscard]] size_t size() const;
 
-	// Serves GET, PUT and DELETE on key; the body is the value
+	// Serves GET, PUT, and DELETE on key; the body is the value
 	ou::http::Response handle(const ou::http::Request &request, const std::string &key);
 
 private:
