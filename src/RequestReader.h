@@ -5,9 +5,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
-#include <optional>
 #include <string>
 #include <string_view>
+#include <variant>
 
 namespace ou::http {
 
@@ -36,18 +36,26 @@ public:
 	Status next();
 
 private:
+	struct Head {
+		size_t scanFrom = 0;
+	};
+
+	struct Body {
+		Request request;
+		size_t start;
+		size_t end;
+	};
+
 	Status reject(int status) noexcept;
 
 	Status parseBuffered();
-	[[nodiscard]] std::expected<Request, int> parseHead() const;
+	[[nodiscard]] std::expected<Request, int> parseHead(size_t bodyStart) const;
+	[[nodiscard]] std::expected<Body, int> parseFramedRequest(size_t bodyStart) const;
 
 	size_t maxRequestBytes_;
 	std::string raw_;
-	size_t scanFrom_ = 0;
-	size_t bodyStart_ = std::string::npos;
-	size_t requestEnd_ = 0;
+	std::variant<Head, Body> phase_;
 	int rejectStatus_ = 400;
-	std::optional<Request> request_;
 };
 
 } // namespace ou::http
