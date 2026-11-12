@@ -7,6 +7,7 @@
 #include <cerrno>
 #include <exception>
 #include <expected>
+#include <stop_token>
 #include <system_error>
 #include <thread>
 #include <utility>
@@ -69,6 +70,8 @@ void BlockingLoop::handleConnection(int clientSocket, const sockaddr_in &clientA
 	const timeval timeout{ .tv_sec = static_cast<time_t>(context_.idleTimeout.count()), .tv_usec = 0 };
 	(void)setsockopt(clientSocket, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
 	(void)setsockopt(clientSocket, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
+
+	const std::stop_callback unblock(stop, [clientSocket] { (void)::shutdown(clientSocket, SHUT_RD); });
 
 	if (context_.io.handshake(clientSocket) != IoStatus::Ok)
 		return;

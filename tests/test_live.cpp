@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -229,6 +230,20 @@ BOOST_DATA_TEST_CASE(test_rejection_is_logged, bdata::make(kModels), model) {
 	BOOST_REQUIRE_EQUAL(logged.size(), 1U);
 	BOOST_CHECK(logged[0].contains(" 400 "));
 	BOOST_CHECK(logged[0].contains("\"-\""));
+}
+
+BOOST_DATA_TEST_CASE(test_stop_does_not_wait_for_idle_connections, bdata::make(kModels), model) {
+	root.write("a.txt", "aaa");
+	std::optional<Server> server = startServer(makeConfig(model), files());
+
+	const Client silent(server->port());
+	const Client keptAlive(server->port());
+	keptAlive.send("GET /a.txt HTTP/1.1\r\nHost: x\r\n\r\n");
+	BOOST_CHECK(keptAlive.receive().ends_with("aaa"));
+
+	const auto start = std::chrono::steady_clock::now();
+	server.reset();
+	BOOST_CHECK_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(2)); // idleTimeout is 10s
 }
 
 BOOST_AUTO_TEST_CASE(test_event_loop_closes_idle_connection) {
