@@ -54,7 +54,7 @@ private:
 
 	size_t maxRequestBytes_;
 	std::string raw_;
-	std::variant<Head, Body> phase_;
+	std::variant<Head, Body> phase_ = Head{};
 	int rejectStatus_ = 400;
 };
 
