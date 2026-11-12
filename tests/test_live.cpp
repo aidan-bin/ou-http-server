@@ -1,8 +1,10 @@
 #include "Client.h"
 #include "TestSupport.h"
 #include "ou/http/AccessLog.h"
+#include "ou/http/Logging.h"
 #include "ou/http/Server.h"
 
+#include <array>
 #include <boost/test/data/test_case.hpp>
 #include <boost/test/unit_test.hpp>
 #include <chrono>
@@ -11,15 +13,77 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <thread>
+#include <utility>
 #include <vector>
 
 using namespace ou::http;
 using namespace ou::test;
 namespace bdata = boost::unit_test::data;
 
+namespace {
+
+constexpr auto kScript = std::to_array<std::string_view>({
+		"GET /a.txt HTTP/1.1\r\nHost: x\r\n\r\n",
+		"HEAD /a.txt HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n",
+		"GET /missing HTTP/1.1\r\nHost: x\r\n\r\n",
+		"PUT /echo HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\n\r\nhello",
+		"GET /echo HTTP/1.1\r\nHost: x\r\n\r\n",
+		"GET /a.txt HTTP/1.0\r\n\r\n",
+		"GET /a.txt HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n",
+		"BOGUS / HTTP/1.1\r\nHost: x\r\n\r\n",
+		"GET /a.txt HTTP/2.0\r\nHost: x\r\n\r\n",
+		"POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n",
+});
+
+struct Observed {
+	std::vector<std::string> responses;
+	std::vector<std::string> logLines;
+};
+
+// Responses and log lines for kScript, then a peer leaving mid-request
+Observed sObserve(Server::Model model, const Router &router) {
+	std::vector<std::string> responses;
+	const auto logLines = std::make_shared<std::vector<std::string>>();
+	log::setSink([logLines](std::string_view line) {
+		if (!line.contains("Listening on port")) // The port differs per server
+			logLines->emplace_back(line);
+	});
+
+	{
+		Server::Config config = makeConfig(model);
+		config.threadCount = 1; // Keeps the log in request order
+		const Server server = startServer(config, router);
+
+		for (const std::string_view request : kScript)
+			responses.push_back(roundTrip(server.port(), request));
+
+		Client(server.port()).send("GET /a.txt HTTP/1.1\r\nHost: ");
+		responses.push_back(roundTrip(server.port(), kScript[0]));
+	}
+
+	log::setSink({});
+	return { .responses = std::move(responses), .logLines = *logLines };
+}
+
+} // namespace
+
 BOOST_FIXTURE_TEST_SUITE(live, ServingRoot)
+
+BOOST_AUTO_TEST_CASE(test_models_are_observably_identical) {
+	root.write("a.txt", "aaa");
+	Router router = files();
+	router.route("/echo", put([](const Request &request) { return Response::plainText(200, std::string(request.body)); }));
+
+	const Observed blocking = sObserve(Server::Model::ThreadPerConnection, router);
+	const Observed eventLoop = sObserve(Server::Model::EventLoop, router);
+
+	BOOST_TEST(blocking.responses == eventLoop.responses, boost::test_tools::per_element());
+	BOOST_TEST(blocking.logLines == eventLoop.logLines, boost::test_tools::per_element());
+	BOOST_CHECK(blocking.responses.back().ends_with("aaa"));
+}
 
 BOOST_DATA_TEST_CASE(test_server_round_trip, bdata::make(kModels), model) {
 	root.write("hello.txt", "hello socket");
@@ -32,7 +96,7 @@ BOOST_DATA_TEST_CASE(test_server_round_trip, bdata::make(kModels), model) {
 	BOOST_CHECK(ok.starts_with("HTTP/1.1 200 OK"));
 	BOOST_CHECK(ok.ends_with("hello socket"));
 
-	const std::string head = roundTrip(port, "HEAD /hello.txt HTTP/1.1\r\nHost: x\r\n\r\n");
+	const std::string head = roundTrip(port, "HEAD /hello.txt HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
 	BOOST_CHECK(head.starts_with("HTTP/1.1 200 OK"));
 	BOOST_CHECK(head.contains("Content-Length: 12\r\n"));
 	BOOST_CHECK(head.ends_with("\r\n\r\n"));

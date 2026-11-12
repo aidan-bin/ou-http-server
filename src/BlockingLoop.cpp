@@ -107,8 +107,10 @@ RequestReader::Status BlockingLoop::readRequest(int clientSocket, RequestReader 
 
 	while (status == RequestReader::Status::NeedMore) {
 		const IoResult result = context_.io.read(clientSocket, chunk);
-		if (result.status != IoStatus::Ok)
+		if (result.status == IoStatus::WantRead)
 			return reader.endOfInput();
+		if (result.status != IoStatus::Ok)
+			return RequestReader::Status::NeedMore;
 
 		status = reader.consume({ chunk.data(), result.bytes });
 	}
