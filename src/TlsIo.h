@@ -2,7 +2,9 @@
 
 #include "SocketIo.h"
 
+#include <expected>
 #include <filesystem>
+#include <memory>
 #include <span>
 #include <string_view>
 
@@ -13,20 +15,15 @@ namespace ou::http {
 class TlsIo final : public SocketIo {
 public:
 	TlsIo(const std::filesystem::path &certPath, const std::filesystem::path &keyPath);
-	TlsIo(const TlsIo &) = delete;
-	TlsIo &operator=(const TlsIo &) = delete;
-	TlsIo(TlsIo &&) = delete;
-	TlsIo &operator=(TlsIo &&) = delete;
-	~TlsIo() override;
 
-	IoStatus handshake(int clientSocket) final;
-	IoResult read(int clientSocket, std::span<char> buffer) final;
-	bool hasBuffered(int clientSocket) final;
-	IoResult write(int clientSocket, std::string_view data) final;
-	void discardSession(int clientSocket) final;
+	std::expected<void, IoError> handshake(int fd) final;
+	IoResult read(int fd, std::span<char> buffer) final;
+	IoResult write(int fd, std::string_view data) final;
+	bool pending(int fd) final;
+	void endSession(int fd) final;
 
 private:
-	SSL_CTX *sslCtx_;
+	std::unique_ptr<SSL_CTX, decltype(&SSL_CTX_free)> ctx_;
 };
 
 } // namespace ou::http

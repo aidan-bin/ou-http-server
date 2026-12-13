@@ -4,6 +4,7 @@
 
 #include <cerrno>
 #include <cstddef>
+#include <expected>
 #include <span>
 #include <string_view>
 
@@ -14,41 +15,32 @@ namespace ou::http {
 
 class PlainIo final : public SocketIo {
 public:
-	IoStatus handshake(int clientSocket) final {
-		(void)clientSocket;
-		return IoStatus::Ok;
-	}
+	std::expected<void, IoError> handshake(int /*fd*/) final { return {}; }
 
-	IoResult read(int clientSocket, std::span<char> buffer) final {
-		ssize_t bytesRead = 0;
-		while ((bytesRead = ::read(clientSocket, buffer.data(), buffer.size())) < 0 && errno == EINTR) {
+	IoResult read(int fd, std::span<char> buffer) final {
+		ssize_t n = 0;
+		while ((n = ::read(fd, buffer.data(), buffer.size())) < 0 && errno == EINTR) {
 		}
-
-		if (bytesRead > 0)
-			return { .status = IoStatus::Ok, .bytes = static_cast<size_t>(bytesRead) };
-		if (bytesRead == 0)
-			return { .status = IoStatus::Closed };
-
-		return { .status = wouldBlock() ? IoStatus::WantRead : IoStatus::Error };
+		return result(n, IoError::WantRead);
 	}
 
-	IoResult write(int clientSocket, std::string_view data) final {
-		ssize_t sent = 0;
-		while ((sent = ::send(clientSocket, data.data(), data.size(), 0)) < 0 && errno == EINTR) {
+	IoResult write(int fd, std::string_view data) final {
+		ssize_t n = 0;
+		while ((n = ::send(fd, data.data(), data.size(), 0)) < 0 && errno == EINTR) {
 		}
-
-		if (sent > 0)
-			return { .status = IoStatus::Ok, .bytes = static_cast<size_t>(sent) };
-		if (sent == 0)
-			return { .status = IoStatus::Closed };
-
-		return { .status = wouldBlock() ? IoStatus::WantWrite : IoStatus::Error };
+		return result(n, IoError::WantWrite);
 	}
 
-	void discardSession(int clientSocket) final { (void)clientSocket; }
+	void endSession(int /*fd*/) final {}
 
 private:
-	static bool wouldBlock() { return errno == EAGAIN || errno == EWOULDBLOCK; }
+	static IoResult result(ssize_t n, IoError wouldBlock) {
+		if (n > 0)
+			return static_cast<size_t>(n);
+		if (n == 0)
+			return std::unexpected(IoError::Closed);
+		return std::unexpected(errno == EAGAIN || errno == EWOULDBLOCK ? wouldBlock : IoError::Failed);
+	}
 };
 
 } // namespace ou::http

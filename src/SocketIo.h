@@ -2,18 +2,17 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <span>
 #include <string_view>
 
 namespace ou::http {
 
-enum class IoStatus : uint8_t { Ok, WantRead, WantWrite, Closed, Error };
+enum class IoError : uint8_t { WantRead, WantWrite, Closed, Failed };
 
-struct IoResult {
-	IoStatus status = IoStatus::Ok;
-	size_t bytes = 0;
-};
+using IoResult = std::expected<size_t, IoError>;
 
+// Plain or TLS reads and writes on a client socket. Non-blocking sockets report WantRead/WantWrite
 class SocketIo {
 public:
 	SocketIo() = default;
@@ -23,36 +22,17 @@ public:
 	SocketIo &operator=(SocketIo &&) = delete;
 	virtual ~SocketIo() = default;
 
-	// Call once per new connection before reading; an unfinished TLS handshake reports WantRead/WantWrite and resumes on the next call
-	virtual IoStatus handshake(int clientSocket) = 0;
+	// Call until it succeeds before the first read
+	virtual std::expected<void, IoError> handshake(int fd) = 0;
+	virtual IoResult read(int fd, std::span<char> buffer) = 0;
+	// May write less than asked
+	virtual IoResult write(int fd, std::string_view data) = 0;
 
-	virtual IoResult read(int clientSocket, std::span<char> buffer) = 0;
+	// Bytes already decrypted, which the poller won't report as readable
+	[[nodiscard]] virtual bool pending(int /*fd*/) { return false; }
 
-	// Whether read() holds bytes the poller cannot see (TLS)
-	[[nodiscard]] virtual bool hasBuffered(int clientSocket) {
-		(void)clientSocket;
-		return false;
-	}
-
-	// May write less than asked; the caller resumes from result.bytes
-	virtual IoResult write(int clientSocket, std::string_view data) = 0;
-
-	// Releases whatever this SocketIo holds for the socket; caller owns the fd and closes it
-	virtual void discardSession(int clientSocket) = 0;
-
-	// Retries until everything is sent; on a non-blocking socket it gives up at the first WantWrite
-	IoResult writeAll(int clientSocket, std::string_view data) {
-		size_t written = 0;
-		while (written < data.size()) {
-			const IoResult result = write(clientSocket, data.substr(written));
-			written += result.bytes;
-
-			if (result.status != IoStatus::Ok)
-				return { .status = result.status, .bytes = written };
-		}
-
-		return { .status = IoStatus::Ok, .bytes = written };
-	}
+	// Frees per-connection state; the caller still owns and closes the fd
+	virtual void endSession(int fd) = 0;
 };
 
 } // namespace ou::http

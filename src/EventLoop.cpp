@@ -125,20 +125,19 @@ EventLoop::Next EventLoop::step(Connection &connection) {
 }
 
 EventLoop::Next EventLoop::handshake(Connection &connection) {
-	const IoStatus status = context_.io.handshake(connection.fd.get());
-	if (status != IoStatus::Ok)
-		return waitFor(connection, status);
+	if (const auto done = context_.io.handshake(connection.fd.get()); !done)
+		return waitFor(connection, done.error());
 
 	connection.state = State::Reading;
 	return Next::Continue;
 }
 
 EventLoop::Next EventLoop::read(Connection &connection) {
-	const IoResult result = context_.io.read(connection.fd.get(), scratch_);
-	if (result.status != IoStatus::Ok)
-		return waitFor(connection, result.status);
+	const IoResult n = context_.io.read(connection.fd.get(), scratch_);
+	if (!n)
+		return waitFor(connection, n.error());
 
-	return afterRead(connection, connection.reader.consume({ scratch_.data(), result.bytes }));
+	return afterRead(connection, connection.reader.consume({ scratch_.data(), *n }));
 }
 
 EventLoop::Next EventLoop::collectResponse(Connection &connection) {
@@ -160,11 +159,10 @@ EventLoop::Next EventLoop::write(Connection &connection) {
 	while (connection.written < connection.outBuffer.size()) {
 		const std::string_view remaining = std::string_view(connection.outBuffer).substr(connection.written);
 
-		const IoResult result = context_.io.write(connection.fd.get(), remaining);
-		connection.written += result.bytes;
-
-		if (result.status != IoStatus::Ok)
-			return waitFor(connection, result.status);
+		const IoResult n = context_.io.write(connection.fd.get(), remaining);
+		if (!n)
+			return waitFor(connection, n.error());
+		connection.written += *n;
 	}
 
 	if (!connection.keepAlive)
@@ -181,7 +179,7 @@ EventLoop::Next EventLoop::afterRead(Connection &connection, RequestReader::Stat
 	case NeedMore:
 		connection.state = State::Reading;
 		// TLS may hold decrypted bytes the poller cannot see
-		if (context_.io.hasBuffered(connection.fd.get()))
+		if (context_.io.pending(connection.fd.get()))
 			return Next::Continue;
 		return waitFor(connection, Interest::Read);
 
@@ -233,10 +231,10 @@ EventLoop::Next EventLoop::waitFor(Connection &connection, Interest interest) {
 	return Next::Wait;
 }
 
-EventLoop::Next EventLoop::waitFor(Connection &connection, IoStatus status) {
-	if (status == IoStatus::WantRead)
+EventLoop::Next EventLoop::waitFor(Connection &connection, IoError error) {
+	if (error == IoError::WantRead)
 		return waitFor(connection, Interest::Read);
-	if (status == IoStatus::WantWrite)
+	if (error == IoError::WantWrite)
 		return waitFor(connection, Interest::Write);
 	return Next::Close;
 }
@@ -294,7 +292,7 @@ EventLoop::ConnectionMap::iterator EventLoop::close(ConnectionMap::iterator conn
 	const int clientSocket = connection->second.fd.get();
 
 	(void)poller_.remove(clientSocket);
-	context_.io.discardSession(clientSocket);
+	context_.io.endSession(clientSocket);
 
 	return connections_.erase(connection);
 }

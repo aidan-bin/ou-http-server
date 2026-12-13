@@ -8,6 +8,7 @@
 #include <exception>
 #include <expected>
 #include <stop_token>
+#include <string_view>
 #include <system_error>
 #include <thread>
 #include <utility>
@@ -17,6 +18,20 @@
 #include <sys/time.h>
 
 namespace ou::http {
+
+namespace {
+
+	bool sWriteAll(SocketIo &io, int fd, std::string_view data) {
+		while (!data.empty()) {
+			const IoResult written = io.write(fd, data);
+			if (!written)
+				return false;
+			data.remove_prefix(*written);
+		}
+		return true;
+	}
+
+} // namespace
 
 BlockingLoop::BlockingLoop(LoopContext context) : context_(context) {}
 
@@ -61,7 +76,7 @@ void BlockingLoop::run(const std::stop_token &stop) {
 			log::error("Unhandled exception of unknown type while serving client");
 		}
 
-		context_.io.discardSession(clientSocket.get());
+		context_.io.endSession(clientSocket.get());
 	}
 }
 
@@ -73,7 +88,7 @@ void BlockingLoop::handleConnection(int clientSocket, const sockaddr_in &clientA
 
 	const std::stop_callback unblock(stop, [clientSocket] { (void)::shutdown(clientSocket, SHUT_RD); });
 
-	if (context_.io.handshake(clientSocket) != IoStatus::Ok)
+	if (!context_.io.handshake(clientSocket))
 		return;
 
 	RequestReader reader(context_.maxRequestBytes);
@@ -95,7 +110,7 @@ void BlockingLoop::handleConnection(int clientSocket, const sockaddr_in &clientA
 		}
 		}
 
-		if (context_.io.writeAll(clientSocket, response.serialize()).status != IoStatus::Ok)
+		if (!sWriteAll(context_.io, clientSocket, response.serialize()))
 			return;
 
 		if (!response.keepAlive)
@@ -109,13 +124,12 @@ RequestReader::Status BlockingLoop::readRequest(int clientSocket, RequestReader 
 	RequestReader::Status status = reader.next();
 
 	while (status == RequestReader::Status::NeedMore) {
-		const IoResult result = context_.io.read(clientSocket, chunk);
-		if (result.status == IoStatus::WantRead)
-			return reader.endOfInput();
-		if (result.status != IoStatus::Ok)
-			return RequestReader::Status::NeedMore;
+		const IoResult n = context_.io.read(clientSocket, chunk);
+		// WantRead on a blocking socket means SO_RCVTIMEO expired
+		if (!n)
+			return n.error() == IoError::WantRead ? reader.endOfInput() : RequestReader::Status::NeedMore;
 
-		status = reader.consume({ chunk.data(), result.bytes });
+		status = reader.consume({ chunk.data(), *n });
 	}
 
 	return status;

@@ -90,8 +90,8 @@ private:
 	static void beginWrite(Connection &connection, const Response &response);
 
 	[[nodiscard]] Next waitFor(Connection &connection, Interest interest);
-	// Waits for the readiness a non-Ok status asks for; closes on Closed or Error
-	[[nodiscard]] Next waitFor(Connection &connection, IoStatus status);
+	// Closes on Closed or Failed
+	[[nodiscard]] Next waitFor(Connection &connection, IoError error);
 
 	// Resumes a suspended request's coroutine; dropped if the request already ended
 	void resume(const Resumption &resumption);
