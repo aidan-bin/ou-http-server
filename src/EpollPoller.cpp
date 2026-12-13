@@ -25,18 +25,15 @@ namespace {
 
 } // namespace
 
-Poller::Poller() : queue_(epoll_create1(EPOLL_CLOEXEC)) {}
+Poller::Poller()
+		: queue_(epoll_create1(EPOLL_CLOEXEC)), wakeFd_(eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC)),
+			valid_(queue_.valid() && wakeFd_.valid() && sControl(queue_.get(), EPOLL_CTL_ADD, wakeFd_.get(), Interest::Read)) {}
 
 bool Poller::add(int fd, Interest interest) { return sControl(queue_.get(), EPOLL_CTL_ADD, fd, interest); }
 
 bool Poller::modify(int fd, Interest interest) { return sControl(queue_.get(), EPOLL_CTL_MOD, fd, interest); }
 
-bool Poller::remove(int fd) { return epoll_ctl(queue_.get(), EPOLL_CTL_DEL, fd, nullptr) == 0; }
-
-bool Poller::enableWake() {
-	wakeFd_ = UniqueFd(eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC));
-	return wakeFd_.valid() && sControl(queue_.get(), EPOLL_CTL_ADD, wakeFd_.get(), Interest::Read);
-}
+void Poller::remove(int fd) { (void)epoll_ctl(queue_.get(), EPOLL_CTL_DEL, fd, nullptr); }
 
 void Poller::wake() {
 	const uint64_t one = 1;
@@ -44,32 +41,27 @@ void Poller::wake() {
 	}
 }
 
-std::span<const ReadyEvent> Poller::wait(std::chrono::milliseconds timeout) {
+std::span<const int> Poller::wait(std::chrono::milliseconds timeout) {
 	std::array<epoll_event, kMaxEvents> events{};
 
 	int count = 0;
-	while (true) {
-		count = epoll_wait(queue_.get(), events.data(), static_cast<int>(events.size()), static_cast<int>(timeout.count()));
-		if (count >= 0 || errno != EINTR)
-			break;
+	while ((count = epoll_wait(queue_.get(), events.data(), static_cast<int>(events.size()), static_cast<int>(timeout.count()))) < 0
+	       && errno == EINTR) {
 	}
 
 	ready_.clear();
-
 	for (const epoll_event &event : std::span(events).first(static_cast<size_t>(std::max(count, 0)))) {
-		if (event.data.fd == wakeFd_.get()) {
-			uint64_t wakes = 0;
-			[[maybe_unused]] const ssize_t drained = ::read(wakeFd_.get(), &wakes, sizeof(wakes)); // GCC ignores a (void) cast here
-			ready_.push_back({ .woken = true });
+		if (event.data.fd != wakeFd_.get()) {
+			ready_.push_back(event.data.fd);
 			continue;
 		}
-
-		ready_.push_back({ .fd = event.data.fd });
+		uint64_t wakes = 0;
+		[[maybe_unused]] const ssize_t drained = ::read(wakeFd_.get(), &wakes, sizeof(wakes)); // GCC ignores a (void) cast here
+		ready_.push_back(kWake);
 	}
-
 	return ready_;
 }
 
 } // namespace ou::http
 
-#endif // __linux__
+#endif

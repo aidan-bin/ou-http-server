@@ -14,78 +14,57 @@ namespace ou::http {
 
 namespace {
 
-	bool sApply(int queue, int fd, int16_t filter, uint16_t flags) {
-		struct kevent change{};
-		EV_SET(&change, static_cast<uintptr_t>(fd), filter, flags, 0, 0, nullptr);
-		return kevent(queue, &change, 1, nullptr, 0, nullptr) == 0;
-	}
+	// EVFILT_USER idents don't share a namespace with fds
+	constexpr uintptr_t kWakeIdent = 0;
 
-	// EVFILT_USER idents are their own namespace, so 0 can't collide with a socket
-	bool sApplyWake(int queue, uint16_t flags, uint32_t fflags) {
+	bool sChange(int queue, uintptr_t ident, int16_t filter, uint16_t flags, uint32_t fflags = 0) {
 		struct kevent change{};
-		EV_SET(&change, 0, EVFILT_USER, flags, fflags, 0, nullptr);
+		EV_SET(&change, ident, filter, flags, fflags, 0, nullptr);
 		return kevent(queue, &change, 1, nullptr, 0, nullptr) == 0;
 	}
 
 } // namespace
 
-Poller::Poller() : queue_(kqueue()) {}
+// EV_CLEAR resets the wake trigger once reported
+Poller::Poller() : queue_(kqueue()), valid_(queue_.valid() && sChange(queue_.get(), kWakeIdent, EVFILT_USER, EV_ADD | EV_CLEAR)) {}
 
 bool Poller::add(int fd, Interest interest) {
-	const bool wantsRead = interest == Interest::Read;
-	const uint16_t readFlags = EV_ADD | (wantsRead ? EV_ENABLE : EV_DISABLE);
-	const uint16_t writeFlags = EV_ADD | (wantsRead ? EV_DISABLE : EV_ENABLE);
-
-	return sApply(queue_.get(), fd, EVFILT_READ, readFlags) && sApply(queue_.get(), fd, EVFILT_WRITE, writeFlags);
+	const auto ident = static_cast<uintptr_t>(fd);
+	const bool read = interest == Interest::Read;
+	return sChange(queue_.get(), ident, EVFILT_READ, EV_ADD | (read ? EV_ENABLE : EV_DISABLE))
+	       && sChange(queue_.get(), ident, EVFILT_WRITE, EV_ADD | (read ? EV_DISABLE : EV_ENABLE));
 }
 
-bool Poller::modify(int fd, Interest interest) {
-	// Both filters are registered up front and one is left disabled, so just add() again
-	return add(fd, interest);
+// EV_ADD on an existing filter updates it
+bool Poller::modify(int fd, Interest interest) { return add(fd, interest); }
+
+void Poller::remove(int fd) {
+	const auto ident = static_cast<uintptr_t>(fd);
+	(void)sChange(queue_.get(), ident, EVFILT_READ, EV_DELETE);
+	(void)sChange(queue_.get(), ident, EVFILT_WRITE, EV_DELETE);
 }
 
-bool Poller::remove(int fd) {
-	// ENOENT is not a failure here: a filter that was never registered is already gone
-	(void)sApply(queue_.get(), fd, EVFILT_READ, EV_DELETE);
-	(void)sApply(queue_.get(), fd, EVFILT_WRITE, EV_DELETE);
-	return true;
-}
+void Poller::wake() { (void)sChange(queue_.get(), kWakeIdent, EVFILT_USER, 0, NOTE_TRIGGER); }
 
-bool Poller::enableWake() {
-	// EV_CLEAR resets the trigger once reported, so wakes between waits collapse into one event
-	return sApplyWake(queue_.get(), EV_ADD | EV_CLEAR, 0);
-}
-
-void Poller::wake() { (void)sApplyWake(queue_.get(), 0, NOTE_TRIGGER); }
-
-std::span<const ReadyEvent> Poller::wait(std::chrono::milliseconds timeout) {
+std::span<const int> Poller::wait(std::chrono::milliseconds timeout) {
 	const timespec deadline{ .tv_sec = static_cast<time_t>(timeout.count() / 1000),
 		                       .tv_nsec = static_cast<long>(timeout.count() % 1000) * 1000000 };
 	std::array<struct kevent, kMaxEvents> events{};
 
 	int count = 0;
-	while (true) {
-		count = kevent(queue_.get(), nullptr, 0, events.data(), static_cast<int>(events.size()), &deadline);
-		if (count >= 0 || errno != EINTR)
-			break;
+	while ((count = kevent(queue_.get(), nullptr, 0, events.data(), static_cast<int>(events.size()), &deadline)) < 0 && errno == EINTR) {
 	}
 
 	ready_.clear();
 	for (const struct kevent &event : std::span(events).first(static_cast<size_t>(std::max(count, 0)))) {
-		if (event.filter == EVFILT_USER) {
-			ready_.push_back({ .woken = true });
-			continue;
-		}
-
-		// Reports each fd once, as epoll does; kevent() can return its read and write filters separately
-		const int fd = static_cast<int>(event.ident);
-		if (!std::ranges::contains(ready_, fd, &ReadyEvent::fd))
-			ready_.push_back({ .fd = fd });
+		const int fd = event.filter == EVFILT_USER ? kWake : static_cast<int>(event.ident);
+		// Read and write filters arrive as separate events; report each fd once, like epoll
+		if (!std::ranges::contains(ready_, fd))
+			ready_.push_back(fd);
 	}
-
 	return ready_;
 }
 
 } // namespace ou::http
 
-#endif // kqueue platforms
+#endif

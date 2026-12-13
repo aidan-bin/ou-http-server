@@ -28,25 +28,20 @@ void EventLoop::run(const std::stop_token &stop) {
 		return;
 	}
 
-	if (context_.pool != nullptr && !poller_.enableWake()) {
-		log::error("Failed to set up offload pool wakeups");
-		return;
-	}
-
 	g_currentLoop = this;
 	while (!stop.stop_requested()) {
-		for (const ReadyEvent &event : poller_.wait(pollTimeout())) {
-			if (event.woken) {
+		for (const int fd : poller_.wait(pollTimeout())) {
+			if (fd == Poller::kWake) {
 				resumeFinishedJobs();
 				continue;
 			}
 
-			if (event.fd == context_.listenSocket) {
+			if (fd == context_.listenSocket) {
 				acceptReady();
 				continue;
 			}
 
-			const auto connection = connections_.find(event.fd);
+			const auto connection = connections_.find(fd);
 			if (connection != connections_.end())
 				advanceOrClose(connection);
 		}
@@ -61,7 +56,7 @@ void EventLoop::run(const std::stop_token &stop) {
 	}
 	g_currentLoop = nullptr;
 
-	(void)poller_.remove(context_.listenSocket);
+	poller_.remove(context_.listenSocket);
 }
 
 void EventLoop::acceptReady() {
@@ -207,9 +202,7 @@ EventLoop::Next EventLoop::runHandler(Connection &connection) {
 	}
 
 	// Level-triggered: pipelined bytes or a hangup would otherwise wake the loop until the response is sent
-	if (!poller_.remove(connection.fd.get()))
-		return Next::Close;
-
+	poller_.remove(connection.fd.get());
 	connection.state = State::Suspended;
 	connection.task.emplace(std::move(task));
 	return Next::Wait;
@@ -291,7 +284,7 @@ std::chrono::milliseconds EventLoop::pollTimeout() const {
 EventLoop::ConnectionMap::iterator EventLoop::close(ConnectionMap::iterator connection) {
 	const int clientSocket = connection->second.fd.get();
 
-	(void)poller_.remove(clientSocket);
+	poller_.remove(clientSocket);
 	context_.io.endSession(clientSocket);
 
 	return connections_.erase(connection);
@@ -315,8 +308,8 @@ void EventLoop::sweepIdle() {
 }
 
 void EventLoop::pauseAccepting() {
-	if (poller_.remove(context_.listenSocket))
-		acceptPausedUntil_ = std::chrono::steady_clock::now() + kAcceptRetryDelay;
+	poller_.remove(context_.listenSocket);
+	acceptPausedUntil_ = std::chrono::steady_clock::now() + kAcceptRetryDelay;
 }
 
 void EventLoop::resumeAccepting() {

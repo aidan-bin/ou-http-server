@@ -67,15 +67,15 @@ BOOST_AUTO_TEST_CASE(test_poller_readiness) {
 	BOOST_CHECK(poller.wait(10ms).empty());
 
 	BOOST_REQUIRE_EQUAL(::write(peer.get(), "x", 1), 1);
-	std::span<const ReadyEvent> ready = poller.wait(500ms);
+	std::span<const int> ready = poller.wait(500ms);
 	BOOST_REQUIRE_EQUAL(ready.size(), 1U);
-	BOOST_CHECK_EQUAL(ready[0].fd, local.get());
+	BOOST_CHECK_EQUAL(ready[0], local.get());
 
 	// Write interest reports the empty send buffer, then nothing once it is full, despite the unread byte
 	BOOST_REQUIRE(poller.modify(local.get(), Interest::Write));
 	ready = poller.wait(500ms);
 	BOOST_REQUIRE_EQUAL(ready.size(), 1U);
-	BOOST_CHECK_EQUAL(ready[0].fd, local.get());
+	BOOST_CHECK_EQUAL(ready[0], local.get());
 
 	BOOST_REQUIRE(setNonBlocking(local.get(), true));
 	const std::array<char, 4096> filler{};
@@ -83,13 +83,13 @@ BOOST_AUTO_TEST_CASE(test_poller_readiness) {
 	}
 	BOOST_CHECK(poller.wait(10ms).empty());
 
-	BOOST_REQUIRE(poller.remove(local.get()));
+	poller.remove(local.get());
 	BOOST_CHECK(poller.wait(10ms).empty());
 }
 
 BOOST_AUTO_TEST_CASE(test_poller_wake) {
 	Poller poller;
-	BOOST_REQUIRE(poller.enableWake());
+	BOOST_REQUIRE(poller.valid());
 
 	BOOST_CHECK(poller.wait(10ms).empty());
 
@@ -98,17 +98,17 @@ BOOST_AUTO_TEST_CASE(test_poller_wake) {
 		std::this_thread::sleep_for(50ms);
 		poller.wake();
 	});
-	std::span<const ReadyEvent> ready = poller.wait(5s);
+	std::span<const int> ready = poller.wait(5s);
 	BOOST_CHECK_LT(std::chrono::steady_clock::now() - start, 2s);
 	BOOST_REQUIRE_EQUAL(ready.size(), 1U);
-	BOOST_CHECK(ready[0].woken);
+	BOOST_CHECK_EQUAL(ready[0], Poller::kWake);
 
 	poller.wake();
 	poller.wake();
 	poller.wake();
 	ready = poller.wait(500ms);
 	BOOST_REQUIRE_EQUAL(ready.size(), 1U);
-	BOOST_CHECK(ready[0].woken);
+	BOOST_CHECK_EQUAL(ready[0], Poller::kWake);
 	BOOST_CHECK(poller.wait(10ms).empty());
 }
 

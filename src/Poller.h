@@ -12,38 +12,33 @@ namespace ou::http {
 
 enum class Interest : uint8_t { Read, Write };
 
-struct ReadyEvent {
-	int fd = -1;
-	bool woken = false;
-};
-
-// Waits on many sockets at once with epoll or kqueue; level-triggered, so leftover bytes are reported again
+// epoll or kqueue, level-triggered
 class Poller {
 public:
+	// Reported by wait() after another thread calls wake()
+	static constexpr int kWake = -1;
+
 	Poller();
 
-	// False if the kernel queue couldn't be created
-	[[nodiscard]] bool valid() const noexcept { return queue_.valid(); }
+	[[nodiscard]] bool valid() const noexcept { return valid_; }
 
 	bool add(int fd, Interest interest);
 	bool modify(int fd, Interest interest);
-	bool remove(int fd);
+	void remove(int fd);
 
-	// Lets wake() interrupt wait()
-	bool enableWake();
-
-	// Interrupts wait() from another thread; needs enableWake()
+	// Thread-safe; wakes collapse into one kWake until the next wait()
 	void wake();
 
-	// Ready events, valid until the next wait()
-	[[nodiscard]] std::span<const ReadyEvent> wait(std::chrono::milliseconds timeout);
+	// The ready fds, valid until the next call
+	[[nodiscard]] std::span<const int> wait(std::chrono::milliseconds timeout);
 
 private:
 	static constexpr size_t kMaxEvents = 64;
 
 	UniqueFd queue_;
 	UniqueFd wakeFd_; // epoll only
-	std::vector<ReadyEvent> ready_;
+	bool valid_ = false;
+	std::vector<int> ready_;
 };
 
 } // namespace ou::http
