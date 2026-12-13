@@ -16,12 +16,6 @@ if (SANITIZE)
 	add_link_options(-fsanitize=${SANITIZE})
 endif()
 
-option(COVERAGE "Instrument for clang source-based coverage" OFF)
-if (COVERAGE)
-	add_compile_options(-fprofile-instr-generate -fcoverage-mapping)
-	add_link_options(-fprofile-instr-generate)
-endif()
-
 option(FUZZ "Build the libFuzzer targets in fuzz/" OFF)
 if (FUZZ)
 	add_compile_options(-fsanitize=fuzzer-no-link)

@@ -12,11 +12,6 @@
 			"cacheVariables": { "CMAKE_BUILD_TYPE": "Debug", "SANITIZE": "address,undefined" }
 		},
 		{
-			"name": "ubsan",
-			"inherits": "default",
-			"cacheVariables": { "CMAKE_BUILD_TYPE": "Debug", "SANITIZE": "undefined" }
-		},
-		{
 			"name": "tsan",
 			"inherits": "default",
 			"cacheVariables": { "CMAKE_BUILD_TYPE": "Debug", "SANITIZE": "thread" }
@@ -30,35 +25,21 @@
 			"name": "bench",
 			"inherits": "default",
 			"cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo" }
-		},
-		{
-			"name": "coverage",
-			"inherits": "default",
-			"cacheVariables": { "CMAKE_BUILD_TYPE": "Debug", "COVERAGE": "ON" }
 		}
 	],
 	"buildPresets": [
 		{ "name": "default", "configurePreset": "default" },
 		{ "name": "asan", "configurePreset": "asan" },
-		{ "name": "ubsan", "configurePreset": "ubsan" },
 		{ "name": "tsan", "configurePreset": "tsan" },
 		{ "name": "fuzz", "configurePreset": "fuzz" },
 		{ "name": "bench", "configurePreset": "bench", "targets": ["ou_http_server"] },
-		{ "name": "coverage", "configurePreset": "coverage" },
 		{ "name": "tidy", "configurePreset": "default", "targets": ["tidy"] }
 	],
 	"testPresets": [
 		{ "name": "default", "configurePreset": "default", "output": { "outputOnFailure": true }, "execution": { "jobs": 4 } },
 		{ "name": "asan", "inherits": "default", "configurePreset": "asan" },
-		{ "name": "ubsan", "inherits": "default", "configurePreset": "ubsan" },
 		{ "name": "tsan", "inherits": "default", "configurePreset": "tsan" },
-		{ "name": "fuzz", "inherits": "default", "configurePreset": "fuzz" },
-		{
-			"name": "coverage",
-			"inherits": "default",
-			"configurePreset": "coverage",
-			"environment": { "LLVM_PROFILE_FILE": "${sourceDir}/build/coverage-${hostSystemName}/profiles/%p.profraw" }
-		}
+		{ "name": "fuzz", "inherits": "default", "configurePreset": "fuzz" }
 	],
 	"workflowPresets": [
 		{
@@ -78,14 +59,6 @@
 			]
 		},
 		{
-			"name": "ubsan",
-			"steps": [
-				{ "type": "configure", "name": "ubsan" },
-				{ "type": "build", "name": "ubsan" },
-				{ "type": "test", "name": "ubsan" }
-			]
-		},
-		{
 			"name": "tsan",
 			"steps": [
 				{ "type": "configure", "name": "tsan" },
@@ -99,14 +72,6 @@
 				{ "type": "configure", "name": "fuzz" },
 				{ "type": "build", "name": "fuzz" },
 				{ "type": "test", "name": "fuzz" }
-			]
-		},
-		{
-			"name": "coverage",
-			"steps": [
-				{ "type": "configure", "name": "coverage" },
-				{ "type": "build", "name": "coverage" },
-				{ "type": "test", "name": "coverage" }
 			]
 		}
 	]
