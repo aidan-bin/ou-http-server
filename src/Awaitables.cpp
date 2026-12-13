@@ -20,7 +20,7 @@ void resumeAt(std::chrono::steady_clock::time_point deadline, std::coroutine_han
 }
 
 void offloadThenResume(std::function<void()> work, std::coroutine_handle<> coroutine) {
-	EventLoop::current()->offloadThenResume(std::move(work), coroutine);
+	EventLoop::current()->offload(std::move(work), coroutine);
 }
 
 } // namespace ou::http::detail

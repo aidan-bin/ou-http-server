@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <expected>
+#include <string_view>
 #include <system_error>
 #include <utility>
 
@@ -17,12 +18,13 @@ namespace {
 
 EventLoop::EventLoop(LoopContext context) : context_(context) {}
 
+EventLoop *EventLoop::current() noexcept { return g_currentLoop; }
+
 void EventLoop::run(const std::stop_token &stop) {
 	if (!poller_.valid()) {
 		log::error("Failed to create the event poller");
 		return;
 	}
-
 	if (!poller_.add(context_.listenSocket, Interest::Read)) {
 		log::error("Failed to watch listening socket {}", context_.listenSocket);
 		return;
@@ -32,37 +34,28 @@ void EventLoop::run(const std::stop_token &stop) {
 	while (!stop.stop_requested()) {
 		for (const int fd : poller_.wait(pollTimeout())) {
 			if (fd == Poller::kWake) {
-				resumeFinishedJobs();
-				continue;
+				runCompletions();
+			} else if (fd == context_.listenSocket) {
+				acceptConnections();
+			} else if (const auto connection = connections_.find(fd); connection != connections_.end()) {
+				serve(connection);
 			}
-
-			if (fd == context_.listenSocket) {
-				acceptReady();
-				continue;
-			}
-
-			const auto connection = connections_.find(fd);
-			if (connection != connections_.end())
-				advanceOrClose(connection);
 		}
 
-		resumeDueTimers();
-		sweepIdle();
+		runTimers();
+		closeIdle();
 		resumeAccepting();
 	}
 
-	while (!connections_.empty()) {
+	while (!connections_.empty())
 		close(connections_.begin());
-	}
 	g_currentLoop = nullptr;
-
 	poller_.remove(context_.listenSocket);
 }
 
-void EventLoop::acceptReady() {
+void EventLoop::acceptConnections() {
 	while (true) {
 		sockaddr_in clientAddr{};
-
 		std::expected<UniqueFd, std::error_code> client = acceptClient(context_.listenSocket, clientAddr);
 		if (!client) {
 			log::warn("Failed to accept connection: {}", client.error().message());
@@ -72,193 +65,168 @@ void EventLoop::acceptReady() {
 		if (!client->valid())
 			return;
 
-		const int clientSocket = client->get();
-		if (!setNonBlocking(clientSocket, true) || !poller_.add(clientSocket, Interest::Read)) {
+		const int fd = client->get();
+		if (!setNonBlocking(fd, true) || !poller_.add(fd, Interest::Read)) {
 			log::warn("Failed to set up connection from {}", addressToString(clientAddr));
 			continue;
 		}
 
-		const auto connection = connections_.try_emplace(clientSocket, std::move(*client), clientAddr, context_.maxRequestBytes).first;
-
-		// Start the handshake now rather than waiting for a wakeup that a TLS client will not send
-		advanceOrClose(connection);
+		// A TLS client waits for the server's handshake reply, so don't wait for it to send first
+		serve(connections_.try_emplace(fd, std::move(*client), clientAddr, context_.maxRequestBytes).first);
 	}
 }
 
-void EventLoop::advanceOrClose(ConnectionMap::iterator connection) {
+void EventLoop::serve(Connections::iterator connection) {
 	connection->second.lastActivity = std::chrono::steady_clock::now();
 
-	Next next = Next::Continue;
+	bool keepOpen = false;
 	try {
-		while (next == Next::Continue)
-			next = step(connection->second);
+		keepOpen = drive(connection->second);
 	} catch (const std::exception &e) {
 		log::error("Unhandled exception while serving client: {}", e.what());
-		next = Next::Close;
 	} catch (...) {
 		log::error("Unhandled exception of unknown type while serving client");
-		next = Next::Close;
 	}
 
-	if (next == Next::Close)
+	if (!keepOpen)
 		close(connection);
 }
 
-EventLoop::Next EventLoop::step(Connection &connection) {
-	switch (connection.state) {
-		using enum State;
-	case Handshaking:
-		return handshake(connection);
-	case Reading:
-		return read(connection);
-	case Suspended:
-		return collectResponse(connection);
-	case Writing:
-		return write(connection);
+// Runs the connection until it has to wait on the socket or its handler; false means close it
+bool EventLoop::drive(Connection &connection) {
+	const int fd = connection.fd.get();
+
+	while (true) {
+		switch (connection.state) {
+		case State::Handshaking:
+			if (const auto done = context_.io.handshake(fd); !done)
+				return waitOn(connection, done.error());
+			connection.state = State::Reading;
+			break;
+
+		case State::Reading: {
+			const IoResult n = context_.io.read(fd, scratch_);
+			if (!n)
+				return waitOn(connection, n.error());
+			if (!nextRequest(connection, connection.reader.consume({ scratch_.data(), *n })))
+				return waitOn(connection, Interest::Read);
+			break;
+		}
+
+		case State::Suspended:
+			if (!connection.task || !connection.task->done())
+				return true;
+			respond(connection, connection.task->result());
+			connection.task.reset();
+			break;
+
+		case State::Writing:
+			if (const auto sent = flush(connection); !sent)
+				return waitOn(connection, sent.error());
+			if (!connection.keepAlive)
+				return false;
+			if (!nextRequest(connection, connection.reader.next()))
+				return waitOn(connection, Interest::Read);
+			break;
+		}
 	}
-	std::unreachable();
 }
 
-EventLoop::Next EventLoop::handshake(Connection &connection) {
-	if (const auto done = context_.io.handshake(connection.fd.get()); !done)
-		return waitFor(connection, done.error());
-
-	connection.state = State::Reading;
-	return Next::Continue;
-}
-
-EventLoop::Next EventLoop::read(Connection &connection) {
-	const IoResult n = context_.io.read(connection.fd.get(), scratch_);
-	if (!n)
-		return waitFor(connection, n.error());
-
-	return afterRead(connection, connection.reader.consume({ scratch_.data(), *n }));
-}
-
-EventLoop::Next EventLoop::collectResponse(Connection &connection) {
-	if (!connection.task || !connection.task->done())
-		return Next::Wait;
-
-	Task<Response> task = std::move(*connection.task);
-	connection.task.reset();
-
-	if (!poller_.add(connection.fd.get(), Interest::Read))
-		return Next::Close;
-	connection.interest = Interest::Read;
-
-	beginWrite(connection, task.result());
-	return Next::Continue;
-}
-
-EventLoop::Next EventLoop::write(Connection &connection) {
-	while (connection.written < connection.outBuffer.size()) {
-		const std::string_view remaining = std::string_view(connection.outBuffer).substr(connection.written);
-
-		const IoResult n = context_.io.write(connection.fd.get(), remaining);
-		if (!n)
-			return waitFor(connection, n.error());
-		connection.written += *n;
-	}
-
-	if (!connection.keepAlive)
-		return Next::Close;
-
-	connection.outBuffer.clear();
-	connection.written = 0;
-	return afterRead(connection, connection.reader.next());
-}
-
-EventLoop::Next EventLoop::afterRead(Connection &connection, RequestReader::Status status) {
+// False when the next request needs more bytes from the socket
+bool EventLoop::nextRequest(Connection &connection, RequestReader::Status status) {
 	switch (status) {
-		using enum RequestReader::Status;
-	case NeedMore:
+	case RequestReader::Status::NeedMore:
 		connection.state = State::Reading;
-		// TLS may hold decrypted bytes the poller cannot see
-		if (context_.io.pending(connection.fd.get()))
-			return Next::Continue;
-		return waitFor(connection, Interest::Read);
-
-	case Rejected:
-		beginWrite(connection, context_.dispatcher.reject(connection.reader.rejectStatus(), connection.clientAddr));
-		return Next::Continue;
-
-	case Complete:
-		return runHandler(connection);
+		// TLS may already hold decrypted bytes, which the poller won't report
+		return context_.io.pending(connection.fd.get());
+	case RequestReader::Status::Rejected:
+		respond(connection, context_.dispatcher.reject(connection.reader.rejectStatus(), connection.clientAddr));
+		return true;
+	case RequestReader::Status::Complete:
+		startHandler(connection);
+		return true;
 	}
 	std::unreachable();
 }
 
-EventLoop::Next EventLoop::runHandler(Connection &connection) {
+void EventLoop::startHandler(Connection &connection) {
 	connection.request = connection.reader.take();
 	connection.generation = nextGeneration_++;
 
-	runningRequest_ = RequestId{ .fd = connection.fd.get(), .generation = connection.generation };
+	currentRequest_ = { .fd = connection.fd.get(), .generation = connection.generation };
 	Task<Response> task = context_.dispatcher.serve(connection.request, connection.clientAddr);
-	runningRequest_ = {};
+	currentRequest_ = {};
 
 	if (task.done()) {
-		beginWrite(connection, task.result());
-		return Next::Continue;
+		respond(connection, task.result());
+		return;
 	}
 
-	// Level-triggered: pipelined bytes or a hangup would otherwise wake the loop until the response is sent
+	// Level-triggered, so pipelined bytes or a hangup would keep waking the loop until the handler finishes
 	poller_.remove(connection.fd.get());
+	connection.interest.reset();
 	connection.state = State::Suspended;
 	connection.task.emplace(std::move(task));
-	return Next::Wait;
 }
 
-void EventLoop::beginWrite(Connection &connection, const Response &response) {
-	connection.outBuffer = response.serialize();
+void EventLoop::respond(Connection &connection, const Response &response) {
+	connection.out = response.serialize();
 	connection.written = 0;
 	connection.keepAlive = response.keepAlive;
 	connection.state = State::Writing;
 }
 
-EventLoop::Next EventLoop::waitFor(Connection &connection, Interest interest) {
-	if (connection.interest != interest) {
-		if (!poller_.modify(connection.fd.get(), interest))
-			return Next::Close;
-		connection.interest = interest;
+std::expected<void, IoError> EventLoop::flush(Connection &connection) {
+	while (connection.written < connection.out.size()) {
+		const IoResult n = context_.io.write(connection.fd.get(), std::string_view(connection.out).substr(connection.written));
+		if (!n)
+			return std::unexpected(n.error());
+		connection.written += *n;
 	}
-	return Next::Wait;
+	return {};
 }
 
-EventLoop::Next EventLoop::waitFor(Connection &connection, IoError error) {
+bool EventLoop::waitOn(Connection &connection, Interest interest) {
+	if (connection.interest == interest)
+		return true;
+	const bool watched = connection.interest ? poller_.modify(connection.fd.get(), interest) : poller_.add(connection.fd.get(), interest);
+	connection.interest = interest;
+	return watched;
+}
+
+bool EventLoop::waitOn(Connection &connection, IoError error) {
 	if (error == IoError::WantRead)
-		return waitFor(connection, Interest::Read);
+		return waitOn(connection, Interest::Read);
 	if (error == IoError::WantWrite)
-		return waitFor(connection, Interest::Write);
-	return Next::Close;
+		return waitOn(connection, Interest::Write);
+	return false;
 }
-
-EventLoop *EventLoop::current() noexcept { return g_currentLoop; }
 
 void EventLoop::resumeAt(std::chrono::steady_clock::time_point deadline, std::coroutine_handle<> coroutine) {
-	timers_.emplace(deadline, Resumption{ .request = runningRequest_, .coroutine = coroutine });
+	timers_.emplace(deadline, Resumption{ .request = currentRequest_, .coroutine = coroutine });
 }
 
-void EventLoop::offloadThenResume(std::function<void()> work, std::coroutine_handle<> coroutine) {
-	context_.pool->submit([this, work = std::move(work), resumption = Resumption{ .request = runningRequest_, .coroutine = coroutine }] {
+void EventLoop::offload(std::function<void()> work, std::coroutine_handle<> coroutine) {
+	context_.pool->submit([this, work = std::move(work), resumption = Resumption{ .request = currentRequest_, .coroutine = coroutine }] {
 		work();
 		completions_.push(resumption);
 	});
 }
 
 void EventLoop::resume(const Resumption &resumption) {
-	// Closed (its fd maybe reused) or already answered: the coroutine is gone
+	// The connection may be gone, its fd reused, or already past this request
 	const auto connection = connections_.find(resumption.request.fd);
 	if (connection == connections_.end() || connection->second.state != State::Suspended
 	    || connection->second.generation != resumption.request.generation)
 		return;
 
-	runningRequest_ = resumption.request;
+	currentRequest_ = resumption.request;
 	resumption.coroutine.resume();
-	runningRequest_ = {};
-	advanceOrClose(connection);
+	currentRequest_ = {};
+	serve(connection);
 }
 
-void EventLoop::resumeDueTimers() {
+void EventLoop::runTimers() {
 	const auto now = std::chrono::steady_clock::now();
 	while (!timers_.empty() && timers_.begin()->first <= now) {
 		const Resumption due = timers_.begin()->second;
@@ -267,42 +235,36 @@ void EventLoop::resumeDueTimers() {
 	}
 }
 
-void EventLoop::resumeFinishedJobs() {
-	for (const Resumption &finished : completions_.takeAll()) {
+void EventLoop::runCompletions() {
+	for (const Resumption &finished : completions_.takeAll())
 		resume(finished);
-	}
 }
 
 std::chrono::milliseconds EventLoop::pollTimeout() const {
 	if (timers_.empty())
 		return kPollTimeout;
-
 	const auto untilDue = std::chrono::ceil<std::chrono::milliseconds>(timers_.begin()->first - std::chrono::steady_clock::now());
 	return std::clamp(untilDue, std::chrono::milliseconds(0), kPollTimeout);
 }
 
-EventLoop::ConnectionMap::iterator EventLoop::close(ConnectionMap::iterator connection) {
-	const int clientSocket = connection->second.fd.get();
-
-	poller_.remove(clientSocket);
-	context_.io.endSession(clientSocket);
-
+EventLoop::Connections::iterator EventLoop::close(Connections::iterator connection) {
+	const int fd = connection->second.fd.get();
+	poller_.remove(fd);
+	context_.io.endSession(fd);
 	return connections_.erase(connection);
 }
 
-void EventLoop::sweepIdle() {
-	// TODO: linear scan per wakeup; a timer wheel if connection counts ever make it show up
+void EventLoop::closeIdle() {
+	// TODO: linear scan every wakeup; a timer wheel if connection counts make it show up
 	const auto now = std::chrono::steady_clock::now();
-
 	for (auto connection = connections_.begin(); connection != connections_.end();) {
-		if (connection->second.state == State::Suspended || now - connection->second.lastActivity < context_.idleTimeout) {
+		Connection &c = connection->second;
+		if (c.state == State::Suspended || now - c.lastActivity < context_.idleTimeout) {
 			++connection;
 			continue;
 		}
-
-		const bool midRequest = connection->second.reader.endOfInput() == RequestReader::Status::Rejected;
-		if (midRequest)
-			log::warn("Closing idle connection from {}", addressToString(connection->second.clientAddr));
+		if (c.reader.endOfInput() == RequestReader::Status::Rejected)
+			log::warn("Closing idle connection from {}", addressToString(c.clientAddr));
 		connection = close(connection);
 	}
 }

@@ -16,6 +16,7 @@
 #include <coroutine>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <functional>
 #include <map>
 #include <optional>
@@ -35,14 +36,12 @@ public:
 	// Returns within one poll timeout of a stop request
 	void run(const std::stop_token &stop);
 
-	// Finds the loop running on this thread; null on threads without one
+	// The loop running on this thread, or null
 	[[nodiscard]] static EventLoop *current() noexcept;
 
-	// Resumes the running request's coroutine at deadline; dropped if the request ends first
+	// These resume the current request's coroutine later, unless the request has ended by then
 	void resumeAt(std::chrono::steady_clock::time_point deadline, std::coroutine_handle<> coroutine);
-
-	// Runs work on the offload pool, then resumes the running request's coroutine here; needs hasPool()
-	void offloadThenResume(std::function<void()> work, std::coroutine_handle<> coroutine);
+	void offload(std::function<void()> work, std::coroutine_handle<> coroutine);
 
 	[[nodiscard]] bool hasPool() const noexcept { return context_.pool != nullptr; }
 
@@ -58,53 +57,37 @@ private:
 		RequestReader reader;
 		std::chrono::steady_clock::time_point lastActivity;
 		State state = State::Handshaking;
-		Interest interest = Interest::Read;
-		std::string outBuffer;
+		std::optional<Interest> interest = Interest::Read; // Null while out of the poller
+		std::string out;
 		size_t written = 0;
 		bool keepAlive = false;
 
-		// The request in flight; its task may hold a reference to it, so it is declared first and outlives it
+		// Declared before task, which may hold a reference to it
 		Request request;
-		std::optional<Task<Response>> task; // While Suspended
+		std::optional<Task<Response>> task;
 		uint64_t generation = 0;
 	};
 
-	using ConnectionMap = std::unordered_map<int, Connection>;
+	using Connections = std::unordered_map<int, Connection>;
 
-	enum class Next : uint8_t { Continue, Wait, Close };
+	void acceptConnections();
 
-	void acceptReady();
+	void serve(Connections::iterator connection);
+	[[nodiscard]] bool drive(Connection &connection);
+	[[nodiscard]] bool nextRequest(Connection &connection, RequestReader::Status status);
+	void startHandler(Connection &connection);
+	static void respond(Connection &connection, const Response &response);
+	std::expected<void, IoError> flush(Connection &connection);
+	[[nodiscard]] bool waitOn(Connection &connection, Interest interest);
+	[[nodiscard]] bool waitOn(Connection &connection, IoError error);
 
-	// Steps the connection until it has to wait; closes it when it is done or a step throws
-	void advanceOrClose(ConnectionMap::iterator connection);
-	[[nodiscard]] Next step(Connection &connection);
-
-	[[nodiscard]] Next handshake(Connection &connection);
-	[[nodiscard]] Next read(Connection &connection);
-	[[nodiscard]] Next collectResponse(Connection &connection);
-	[[nodiscard]] Next write(Connection &connection);
-
-	[[nodiscard]] Next afterRead(Connection &connection, RequestReader::Status status);
-
-	[[nodiscard]] Next runHandler(Connection &connection);
-	static void beginWrite(Connection &connection, const Response &response);
-
-	[[nodiscard]] Next waitFor(Connection &connection, Interest interest);
-	// Closes on Closed or Failed
-	[[nodiscard]] Next waitFor(Connection &connection, IoError error);
-
-	// Resumes a suspended request's coroutine; dropped if the request already ended
 	void resume(const Resumption &resumption);
-	void resumeDueTimers();
-	void resumeFinishedJobs();
-
-	// Waits no longer than the next timer
+	void runTimers();
+	void runCompletions();
 	[[nodiscard]] std::chrono::milliseconds pollTimeout() const;
 
-	// Returns the following connection for iteration
-	ConnectionMap::iterator close(ConnectionMap::iterator connection);
-
-	void sweepIdle();
+	Connections::iterator close(Connections::iterator connection);
+	void closeIdle();
 
 	void pauseAccepting();
 	void resumeAccepting();
@@ -114,11 +97,11 @@ private:
 	Poller poller_;
 	CompletionQueue completions_{ poller_ };
 	std::multimap<std::chrono::steady_clock::time_point, Resumption> timers_;
-	ConnectionMap connections_;
+	Connections connections_;
 	std::optional<std::chrono::steady_clock::time_point> acceptPausedUntil_;
 	uint64_t nextGeneration_ = 0;
-	// The request whose handler is running, for awaiters to tag resumptions with; fd -1 between runs
-	RequestId runningRequest_;
+	// Tags resumptions requested while a handler runs; fd is -1 otherwise
+	RequestId currentRequest_;
 	std::array<char, RequestReader::kChunkBytes> scratch_{};
 };
 
