@@ -3,11 +3,10 @@
 #include "CompletionQueue.h"
 #include "LoopContext.h"
 #include "Poller.h"
-#include "RequestReader.h"
+#include "RequestBuffer.h"
 #include "SocketIo.h"
 #include "ThreadPool.h"
 #include "UniqueFd.h"
-#include "ou/http/Request.h"
 #include "ou/http/Response.h"
 #include "ou/http/Task.h"
 
@@ -50,20 +49,17 @@ private:
 
 	struct Connection {
 		Connection(UniqueFd socket, const sockaddr_in &clientAddr, size_t maxRequestBytes)
-				: fd(std::move(socket)), clientAddr(clientAddr), reader(maxRequestBytes), lastActivity(std::chrono::steady_clock::now()) {}
+				: fd(std::move(socket)), clientAddr(clientAddr), in(maxRequestBytes), lastActivity(std::chrono::steady_clock::now()) {}
 
 		UniqueFd fd;
 		sockaddr_in clientAddr{};
-		RequestReader reader;
+		RequestBuffer in; // Declared before task, which may hold a reference to its request
 		std::chrono::steady_clock::time_point lastActivity;
 		State state = State::Handshaking;
 		std::optional<Interest> interest = Interest::Read; // Null while out of the poller
 		std::string out;
 		size_t written = 0;
 		bool keepAlive = false;
-
-		// Declared before task, which may hold a reference to it
-		Request request;
 		std::optional<Task<Response>> task;
 		uint64_t generation = 0;
 	};
@@ -74,7 +70,7 @@ private:
 
 	void serve(Connections::iterator connection);
 	[[nodiscard]] bool drive(Connection &connection);
-	[[nodiscard]] bool nextRequest(Connection &connection, RequestReader::Status status);
+	[[nodiscard]] bool nextRequest(Connection &connection, RequestBuffer::Status status);
 	void startHandler(Connection &connection);
 	static void respond(Connection &connection, const Response &response);
 	std::expected<void, IoError> flush(Connection &connection);
@@ -102,7 +98,7 @@ private:
 	uint64_t nextGeneration_ = 0;
 	// Tags resumptions requested while a handler runs; fd is -1 otherwise
 	RequestId currentRequest_;
-	std::array<char, RequestReader::kChunkBytes> scratch_{};
+	std::array<char, RequestBuffer::kChunkBytes> scratch_{};
 };
 
 } // namespace ou::http

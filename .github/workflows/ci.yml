@@ -27,8 +27,8 @@ jobs:
       - run: cmake --workflow --preset fuzz
       - run: |
           mkdir corpus
-          build/fuzz-Linux/fuzz/fuzz_request_reader -max_total_time=60 -timeout=5 -max_len=1025 -dict=fuzz/http.dict \
-            corpus fuzz/corpus/request_reader
+          build/fuzz-Linux/fuzz/fuzz_request_buffer -max_total_time=60 -timeout=5 -max_len=1025 -dict=fuzz/http.dict \
+            corpus fuzz/corpus/request_buffer
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

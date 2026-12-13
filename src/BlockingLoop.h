@@ -1,7 +1,7 @@
 #pragma once
 
 #include "LoopContext.h"
-#include "RequestReader.h"
+#include "RequestBuffer.h"
 #include "SocketIo.h"
 #include "UniqueFd.h"
 
@@ -27,7 +27,7 @@ private:
 	void handleConnection(int clientSocket, const sockaddr_in &clientAddr, const std::stop_token &stop) const;
 
 	// Reads until a request is complete, unacceptable, or the peer stops sending
-	[[nodiscard]] RequestReader::Status readRequest(int clientSocket, RequestReader &reader) const;
+	[[nodiscard]] RequestBuffer::Status readRequest(int clientSocket, RequestBuffer &in) const;
 
 	LoopContext context_;
 };

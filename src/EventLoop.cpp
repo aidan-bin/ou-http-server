@@ -108,7 +108,7 @@ bool EventLoop::drive(Connection &connection) {
 			const IoResult n = context_.io.read(fd, scratch_);
 			if (!n)
 				return waitOn(connection, n.error());
-			if (!nextRequest(connection, connection.reader.consume({ scratch_.data(), *n })))
+			if (!nextRequest(connection, connection.in.feed({ scratch_.data(), *n })))
 				return waitOn(connection, Interest::Read);
 			break;
 		}
@@ -125,7 +125,7 @@ bool EventLoop::drive(Connection &connection) {
 				return waitOn(connection, sent.error());
 			if (!connection.keepAlive)
 				return false;
-			if (!nextRequest(connection, connection.reader.next()))
+			if (!nextRequest(connection, connection.in.finish()))
 				return waitOn(connection, Interest::Read);
 			break;
 		}
@@ -133,16 +133,16 @@ bool EventLoop::drive(Connection &connection) {
 }
 
 // False when the next request needs more bytes from the socket
-bool EventLoop::nextRequest(Connection &connection, RequestReader::Status status) {
+bool EventLoop::nextRequest(Connection &connection, RequestBuffer::Status status) {
 	switch (status) {
-	case RequestReader::Status::NeedMore:
+	case RequestBuffer::Status::Incomplete:
 		connection.state = State::Reading;
 		// TLS may already hold decrypted bytes, which the poller won't report
 		return context_.io.pending(connection.fd.get());
-	case RequestReader::Status::Rejected:
-		respond(connection, context_.dispatcher.reject(connection.reader.rejectStatus(), connection.clientAddr));
+	case RequestBuffer::Status::Invalid:
+		respond(connection, context_.dispatcher.reject(connection.in.error(), connection.clientAddr));
 		return true;
-	case RequestReader::Status::Complete:
+	case RequestBuffer::Status::Ready:
 		startHandler(connection);
 		return true;
 	}
@@ -150,11 +150,10 @@ bool EventLoop::nextRequest(Connection &connection, RequestReader::Status status
 }
 
 void EventLoop::startHandler(Connection &connection) {
-	connection.request = connection.reader.take();
 	connection.generation = nextGeneration_++;
 
 	currentRequest_ = { .fd = connection.fd.get(), .generation = connection.generation };
-	Task<Response> task = context_.dispatcher.serve(connection.request, connection.clientAddr);
+	Task<Response> task = context_.dispatcher.serve(connection.in.request(), connection.clientAddr);
 	currentRequest_ = {};
 
 	if (task.done()) {
@@ -263,7 +262,7 @@ void EventLoop::closeIdle() {
 			++connection;
 			continue;
 		}
-		if (c.reader.endOfInput() == RequestReader::Status::Rejected)
+		if (c.in.eof() == RequestBuffer::Status::Invalid)
 			log::warn("Closing idle connection from {}", addressToString(c.clientAddr));
 		connection = close(connection);
 	}

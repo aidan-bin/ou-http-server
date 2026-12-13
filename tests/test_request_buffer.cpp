@@ -1,5 +1,5 @@
 #include "ReadStream.h"
-#include "RequestReader.h"
+#include "RequestBuffer.h"
 #include "ou/http/Request.h"
 #include "ou/http/Response.h"
 
@@ -21,9 +21,9 @@ constexpr bool kAddressSanitizer = __has_feature(address_sanitizer);
 constexpr bool kAddressSanitizer = false;
 #endif
 
-BOOST_AUTO_TEST_SUITE(request_reader)
+BOOST_AUTO_TEST_SUITE(request_buffer)
 
-BOOST_AUTO_TEST_CASE(test_request_reader_ignores_read_boundaries) {
+BOOST_AUTO_TEST_CASE(test_request_buffer_ignores_read_boundaries) {
 	const std::vector<std::pair<std::string_view, std::vector<std::string>>> cases{
 		{ "POST /a?q=1 HTTP/1.1\r\nHost: h\r\nContent-Length: 5\r\n\r\nHELLOGET /b HTTP/1.1\r\nHost: h\r\n\r\n",
 		  { "POST /a q=1 h HELLO", "GET /b  h " } },
@@ -52,57 +52,57 @@ BOOST_AUTO_TEST_CASE(test_request_reader_ignores_read_boundaries) {
 	}
 }
 
-BOOST_AUTO_TEST_CASE(test_request_reader_enforces_size_limit) {
+BOOST_AUTO_TEST_CASE(test_request_buffer_enforces_size_limit) {
 	const std::string head = "POST / HTTP/1.1\r\nHost: h\r\nContent-Length: 10\r\n\r\n";
 
-	RequestReader fits(head.size() + 10);
-	BOOST_CHECK(fits.consume(head + std::string(10, 'a')) == RequestReader::Status::Complete);
+	RequestBuffer fits(head.size() + 10);
+	BOOST_CHECK(fits.feed(head + std::string(10, 'a')) == RequestBuffer::Status::Ready);
 
-	RequestReader over(head.size() + 9);
-	BOOST_CHECK(over.consume(head) == RequestReader::Status::Rejected);
-	BOOST_CHECK_EQUAL(over.rejectStatus(), 413);
+	RequestBuffer over(head.size() + 9);
+	BOOST_CHECK(over.feed(head) == RequestBuffer::Status::Invalid);
+	BOOST_CHECK_EQUAL(over.error(), 413);
 
-	RequestReader flood(1024);
-	BOOST_CHECK(flood.consume("GET / HTTP/1.1\r\nX: " + std::string(1024, 'a')) == RequestReader::Status::Rejected);
-	BOOST_CHECK_EQUAL(flood.rejectStatus(), 413);
+	RequestBuffer flood(1024);
+	BOOST_CHECK(flood.feed("GET / HTTP/1.1\r\nX: " + std::string(1024, 'a')) == RequestBuffer::Status::Invalid);
+	BOOST_CHECK_EQUAL(flood.error(), 413);
 }
 
 BOOST_AUTO_TEST_CASE(test_request_views_survive_body_reads) {
 	const std::string body(3000, 'b');
-	RequestReader reader(4096);
-	BOOST_REQUIRE(reader.consume("POST /upload HTTP/1.1\r\nHost: x\r\nContent-Length: 3000\r\n\r\n") == RequestReader::Status::NeedMore);
+	RequestBuffer buffer(4096);
+	BOOST_REQUIRE(buffer.feed("POST /upload HTTP/1.1\r\nHost: x\r\nContent-Length: 3000\r\n\r\n") == RequestBuffer::Status::Incomplete);
 	for (size_t offset = 0; offset < body.size(); offset += 100)
-		(void)reader.consume(std::string_view(body).substr(offset, 100));
+		(void)buffer.feed(std::string_view(body).substr(offset, 100));
 
-	const Request request = reader.take();
+	const Request request = buffer.request();
 	BOOST_CHECK(request.header("Host") == "x");
 	BOOST_CHECK_EQUAL(request.body, body);
 }
 
 BOOST_AUTO_TEST_CASE(test_request_views_survive_body_with_pipelined_bytes) {
-	RequestReader reader(8192);
-	BOOST_REQUIRE(reader.consume("POST /kv?key=a HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\n\r\n") == RequestReader::Status::NeedMore);
+	RequestBuffer buffer(8192);
+	BOOST_REQUIRE(buffer.feed("POST /kv?key=a HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\n\r\n") == RequestBuffer::Status::Incomplete);
 	const std::string next = "hello" + std::string("GET /next HTTP/1.1\r\nHost: ") + std::string(4000, 'y') + "\r\n\r\n";
-	BOOST_REQUIRE(reader.consume(next) == RequestReader::Status::Complete);
+	BOOST_REQUIRE(buffer.feed(next) == RequestBuffer::Status::Ready);
 
-	const Request request = reader.take();
+	const Request request = buffer.request();
 	BOOST_CHECK_EQUAL(request.query, "key=a");
 	BOOST_CHECK(request.header("Host") == "x");
 	BOOST_CHECK_EQUAL(request.body, "hello");
 }
 
-BOOST_AUTO_TEST_CASE(test_request_reader_dribbled_head_is_linear) {
+BOOST_AUTO_TEST_CASE(test_request_buffer_dribbled_head_is_linear) {
 	std::string stream = "GET / HTTP/1.1\r\nHost: h\r\n";
 	while (stream.size() < 64 * size_t{ 1024 })
 		stream += "a:b\r\n";
 	stream += "\r\n";
 
-	RequestReader reader(stream.size());
+	RequestBuffer buffer(stream.size());
 	const auto start = std::chrono::steady_clock::now();
-	RequestReader::Status status{};
+	RequestBuffer::Status status{};
 	for (const char byte : stream)
-		status = reader.consume({ &byte, 1 });
-	BOOST_CHECK(status == RequestReader::Status::Complete);
+		status = buffer.feed({ &byte, 1 });
+	BOOST_CHECK(status == RequestBuffer::Status::Ready);
 	// Complexity check: linear takes ~10ms, the old quadratic rescan ~10s. ASan takes ~4s even when linear
 	if constexpr (!kAddressSanitizer)
 		BOOST_CHECK_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(2));

@@ -91,23 +91,21 @@ void BlockingLoop::handleConnection(int clientSocket, const sockaddr_in &clientA
 	if (!context_.io.handshake(clientSocket))
 		return;
 
-	RequestReader reader(context_.maxRequestBytes);
+	RequestBuffer in(context_.maxRequestBytes);
 
 	while (!stop.stop_requested()) {
 		Response response;
-		switch (readRequest(clientSocket, reader)) {
-			using enum RequestReader::Status;
-		case NeedMore:
+		switch (readRequest(clientSocket, in)) {
+			using enum RequestBuffer::Status;
+		case Incomplete:
 			// The peer went away with nothing to answer
 			return;
-		case Rejected:
-			response = context_.dispatcher.reject(reader.rejectStatus(), clientAddr);
+		case Invalid:
+			response = context_.dispatcher.reject(in.error(), clientAddr);
 			break;
-		case Complete: {
-			Request request = reader.take();
-			response = context_.dispatcher.serve(request, clientAddr).result();
+		case Ready:
+			response = context_.dispatcher.serve(in.request(), clientAddr).result();
 			break;
-		}
 		}
 
 		if (!sWriteAll(context_.io, clientSocket, response.serialize()))
@@ -118,18 +116,18 @@ void BlockingLoop::handleConnection(int clientSocket, const sockaddr_in &clientA
 	}
 }
 
-RequestReader::Status BlockingLoop::readRequest(int clientSocket, RequestReader &reader) const {
-	std::array<char, RequestReader::kChunkBytes> chunk{};
+RequestBuffer::Status BlockingLoop::readRequest(int clientSocket, RequestBuffer &in) const {
+	std::array<char, RequestBuffer::kChunkBytes> chunk{};
 
-	RequestReader::Status status = reader.next();
+	RequestBuffer::Status status = in.finish();
 
-	while (status == RequestReader::Status::NeedMore) {
+	while (status == RequestBuffer::Status::Incomplete) {
 		const IoResult n = context_.io.read(clientSocket, chunk);
 		// WantRead on a blocking socket means SO_RCVTIMEO expired
 		if (!n)
-			return n.error() == IoError::WantRead ? reader.endOfInput() : RequestReader::Status::NeedMore;
+			return n.error() == IoError::WantRead ? in.eof() : RequestBuffer::Status::Incomplete;
 
-		status = reader.consume({ chunk.data(), *n });
+		status = in.feed({ chunk.data(), *n });
 	}
 
 	return status;

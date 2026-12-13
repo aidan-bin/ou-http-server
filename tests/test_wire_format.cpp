@@ -1,4 +1,4 @@
-#include "RequestReader.h"
+#include "RequestBuffer.h"
 #include "TestSupport.h"
 #include "ou/http/Request.h"
 #include "ou/http/Response.h"
@@ -26,16 +26,16 @@ static_assert(defaultReasonPhrase(999) == "Unknown");
 BOOST_AUTO_TEST_SUITE(wire_format)
 
 BOOST_AUTO_TEST_CASE(test_request_parsing) {
-	RequestReader reader(1024);
-	BOOST_REQUIRE(reader.consume("GET /index.html HTTP/1.1\r\n"
-	                             "Host: localhost\r\n"
-	                             "User-Agent: BoostTest\r\n"
-	                             "Content-Length: 12\r\n"
-	                             "\r\n"
-	                             "Body content")
-	              == RequestReader::Status::Complete);
+	RequestBuffer buffer(1024);
+	BOOST_REQUIRE(buffer.feed("GET /index.html HTTP/1.1\r\n"
+	                          "Host: localhost\r\n"
+	                          "User-Agent: BoostTest\r\n"
+	                          "Content-Length: 12\r\n"
+	                          "\r\n"
+	                          "Body content")
+	              == RequestBuffer::Status::Ready);
 
-	const Request req = reader.take();
+	const Request req = buffer.request();
 	BOOST_CHECK_EQUAL(req.method, Method::GET);
 	BOOST_CHECK_EQUAL(req.path, "/index.html");
 	BOOST_CHECK(req.header("Host") == "localhost");
@@ -65,9 +65,9 @@ constexpr auto kMalformedRequests = std::to_array<std::string_view>({
 BOOST_DATA_TEST_CASE(test_malformed_requests_are_rejected, bdata::make(kMalformedRequests), raw) {
 	BOOST_CHECK_EQUAL(parseHead(raw).error_or(0), 400);
 
-	RequestReader reader(1024);
-	BOOST_CHECK(reader.consume(raw) == RequestReader::Status::Rejected);
-	BOOST_CHECK_EQUAL(reader.rejectStatus(), 400);
+	RequestBuffer buffer(1024);
+	BOOST_CHECK(buffer.feed(raw) == RequestBuffer::Status::Invalid);
+	BOOST_CHECK_EQUAL(buffer.error(), 400);
 }
 
 constexpr auto kUnsupportedVersions = std::to_array<std::string_view>({
@@ -79,9 +79,9 @@ constexpr auto kUnsupportedVersions = std::to_array<std::string_view>({
 BOOST_DATA_TEST_CASE(test_unsupported_versions_are_rejected_with_505, bdata::make(kUnsupportedVersions), raw) {
 	BOOST_CHECK_EQUAL(parseHead(raw).error_or(0), 505);
 
-	RequestReader reader(1024);
-	BOOST_CHECK(reader.consume(raw) == RequestReader::Status::Rejected);
-	BOOST_CHECK_EQUAL(reader.rejectStatus(), 505);
+	RequestBuffer buffer(1024);
+	BOOST_CHECK(buffer.feed(raw) == RequestBuffer::Status::Invalid);
+	BOOST_CHECK_EQUAL(buffer.error(), 505);
 }
 
 BOOST_AUTO_TEST_CASE(test_request_headers_are_case_insensitive) {
