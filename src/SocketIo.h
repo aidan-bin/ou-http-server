@@ -37,7 +37,7 @@ public:
 	// May write less than asked; the caller resumes from result.bytes
 	virtual IoResult write(int clientSocket, std::string_view data) = 0;
 
-	// Releases whatever the handler holds for this socket; caller owns the fd and closes it
+	// Releases whatever this SocketIo holds for the socket; caller owns the fd and closes it
 	virtual void discardSession(int clientSocket) = 0;
 
 	// Retries until everything is sent; on a non-blocking socket it gives up at the first WantWrite

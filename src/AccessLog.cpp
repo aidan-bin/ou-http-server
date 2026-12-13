@@ -43,7 +43,7 @@ void AccessLog::after(const Request &request, Response &response) {
 
 	buffer_ += entry;
 
-	// Size bounds memory; time bounds how far the file lags behind
+	// Size bounds memory; time bounds the lag, but is only checked when a request arrives
 	if (buffer_.size() >= config_.flushBytes || std::chrono::steady_clock::now() - lastFlush_ >= config_.flushInterval)
 		flushLocked();
 }

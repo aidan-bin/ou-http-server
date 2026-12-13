@@ -101,7 +101,7 @@ BOOST_AUTO_TEST_CASE(test_event_loop_sleeps_without_holding_its_thread) {
 	BOOST_CHECK_LT(std::chrono::steady_clock::now() - start, kSlowHandler * 2);
 }
 
-BOOST_AUTO_TEST_CASE(test_event_loop_drops_a_sleep_whose_client_left) {
+BOOST_AUTO_TEST_CASE(test_event_loop_survives_a_client_leaving_mid_sleep) {
 	Server::Config single = makeConfig(Server::Model::EventLoop);
 	single.threadCount = 1;
 	Router router;
