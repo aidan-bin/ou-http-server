@@ -29,8 +29,8 @@ public:
 private:
 	void work(const std::stop_token &stop);
 
-	std::stop_source stop_;
 	std::mutex mutex_;
+	bool stopped_ = false;
 	std::condition_variable_any ready_;
 	std::deque<std::function<void()>> jobs_;
 	std::vector<std::jthread> threads_;

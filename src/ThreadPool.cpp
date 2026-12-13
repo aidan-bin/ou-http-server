@@ -9,7 +9,7 @@ namespace ou::http {
 ThreadPool::ThreadPool(unsigned threadCount) {
 	threads_.reserve(threadCount);
 	for (unsigned i = 0; i < threadCount; ++i)
-		threads_.emplace_back([this] { work(stop_.get_token()); });
+		threads_.emplace_back([this](const std::stop_token &stop) { work(stop); });
 }
 
 ThreadPool::~ThreadPool() { stop(); }
@@ -17,7 +17,7 @@ ThreadPool::~ThreadPool() { stop(); }
 void ThreadPool::submit(std::function<void()> job) {
 	{
 		const std::lock_guard<std::mutex> lock(mutex_);
-		if (stop_.stop_requested())
+		if (stopped_)
 			return;
 		jobs_.push_back(std::move(job));
 	}
@@ -28,7 +28,7 @@ void ThreadPool::stop() {
 	{
 		const std::lock_guard<std::mutex> lock(mutex_);
 		jobs_.clear();
-		stop_.request_stop();
+		stopped_ = true;
 	}
 	threads_.clear();
 }
@@ -44,7 +44,6 @@ void ThreadPool::work(const std::stop_token &stop) {
 			jobs_.pop_front();
 		}
 
-		// Backstop; jobs catch their own exceptions
 		try {
 			job();
 		} catch (const std::exception &e) {
