@@ -31,9 +31,9 @@ Sanitizer and fuzzer builds run in Docker, e.g. `docker compose run --rm server 
 
 Matches nginx serving a static file:
 
-|                | req/s   |
-|----------------|---------|
-| ou-http-server | 291,998 |
-| nginx 1.24     | 274,570 |
+|                               | req/s   |
+|-------------------------------|---------|
+| ou-http-server (preloaded)    | 532,117 |
+| nginx 1.24 (open_file_cache)  | 421,934 |
 
 Measured with `./bench.py` on an Apple M4 (Linux container, 4 threads, 48 connections).

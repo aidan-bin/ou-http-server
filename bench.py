@@ -57,7 +57,7 @@ def profile(pid, seconds, svg):
 
 
 def nginx(workdir):
-	# Same workers, files, and logging as our server
+	# Same workers, files, and logging as our server, with nginx's own file cache and no keep-alive cap
 	user = "user root;" if os.geteuid() == 0 else ""
 	with open(os.path.join(workdir, "nginx.conf"), "w") as f:
 		f.write(f"""
@@ -68,6 +68,8 @@ error_log {workdir}/error.log;
 events {{}}
 http {{
 	access_log off;
+	open_file_cache max=1000;
+	keepalive_requests 100000000;
 	server {{
 		listen 8080;
 		root {workdir}/example/www;
