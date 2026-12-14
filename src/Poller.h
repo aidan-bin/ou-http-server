@@ -12,7 +12,7 @@ namespace ou::http {
 
 enum class Interest : uint8_t { Read, Write };
 
-// epoll or kqueue, level-triggered
+// Level-triggered epoll or kqueue
 class Poller {
 public:
 	// Reported by wait() after another thread calls wake()
@@ -26,7 +26,7 @@ public:
 	bool modify(int fd, Interest interest);
 	void remove(int fd);
 
-	// Thread-safe; wakes collapse into one kWake until the next wait()
+	// Callable from any thread. Wakes before the next wait() collapse into one kWake
 	void wake();
 
 	// The ready fds, valid until the next call

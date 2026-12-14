@@ -81,7 +81,7 @@ private:
 	http::UniqueFd fd_;
 };
 
-// Sends the pieces 20ms apart on a new connection; returns one response
+// Sends the pieces 20ms apart on a new connection and returns the response
 inline std::string roundTrip(uint16_t port, std::initializer_list<std::string_view> pieces) {
 	const Client client(port);
 

@@ -22,7 +22,7 @@ struct Format {
 // Receives each formatted line, without the newline
 using Sink = std::function<void(std::string_view line)>;
 
-// Replaces the default sink (stdout); an empty sink restores it
+// Replaces the stdout sink. An empty sink restores it
 void setSink(Sink sink);
 
 namespace detail {

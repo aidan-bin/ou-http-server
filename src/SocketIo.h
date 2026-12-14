@@ -31,7 +31,7 @@ public:
 	// Bytes already decrypted, which the poller won't report as readable
 	[[nodiscard]] virtual bool pending(int /*fd*/) { return false; }
 
-	// Frees per-connection state; the caller still owns and closes the fd
+	// Frees per-connection state. The caller still owns and closes the fd
 	virtual void endSession(int fd) = 0;
 };
 

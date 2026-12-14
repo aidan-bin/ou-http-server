@@ -55,7 +55,7 @@ UniqueFd BlockingLoop::acceptOne(sockaddr_in &clientAddr) const {
 		return {};
 	}
 
-	// macOS/BSD accept() copies O_NONBLOCK from the listener; this model needs blocking reads that time out
+	// macOS/BSD accept() copies O_NONBLOCK from the listener, but this model needs blocking reads that time out
 	(void)setNonBlocking(client->get(), false);
 	return std::move(*client);
 }
@@ -81,7 +81,7 @@ void BlockingLoop::run(const std::stop_token &stop) {
 }
 
 void BlockingLoop::handleConnection(int clientSocket, const sockaddr_in &clientAddr, const std::stop_token &stop) const {
-	// Bounds every blocking read and write (a stalled peer releases this thread after idleTimeout)
+	// Bounds every blocking read and write, so a stalled peer frees this thread after idleTimeout
 	const timeval timeout{ .tv_sec = static_cast<time_t>(context_.idleTimeout.count()), .tv_usec = 0 };
 	(void)setsockopt(clientSocket, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
 	(void)setsockopt(clientSocket, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));

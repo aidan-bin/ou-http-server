@@ -7,7 +7,7 @@
 
 using namespace ou::test;
 
-// First byte picks the read size; N-byte reads must frame exactly like one whole read
+// The first byte picks the read size. Reading N bytes at a time must frame exactly like one whole read
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
 	if (size == 0 || size - 1 > kFramingMaxBytes)
 		return 0;

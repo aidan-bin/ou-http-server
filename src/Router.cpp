@@ -10,7 +10,7 @@ namespace ou::http {
 
 namespace {
 
-	// Regex and group names for a {name} pattern; any other pattern is already a regex
+	// Converts a {name} pattern to a regex and its group names. Any other pattern is already a regex
 	std::pair<std::string, std::vector<std::string>> sCompileSegments(const std::string &pattern) {
 		const std::regex segment(R"(\{([A-Za-z_]\w*)\})");
 		std::string regex;

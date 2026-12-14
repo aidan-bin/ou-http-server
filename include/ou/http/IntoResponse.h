@@ -13,7 +13,7 @@ namespace ou::http {
 
 [[nodiscard]] inline Response intoResponse(std::string body) { return Response::plainText(200, std::move(body)); }
 
-// Either side converts on its own, e.g., an expected<std::string, Response> answers an error as itself
+// Each side converts on its own, so expected<std::string, Response> sends the error Response as is
 template <typename T, typename E>
 	requires requires(T value, E error) {
 		intoResponse(std::move(value));

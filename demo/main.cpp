@@ -1,5 +1,3 @@
-// Demo driver
-
 #include "Cli.h"
 #include "KVStore.h"
 #include "ou/http/http.h"

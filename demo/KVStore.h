@@ -20,7 +20,7 @@ public:
 
 	[[nodiscard]] size_t size() const;
 
-	// Serves GET, PUT, and DELETE on key; the body is the value
+	// Serves GET, PUT, and DELETE on key, with the value as the body
 	ou::http::Response handle(const ou::http::Request &request, const std::string &key);
 
 private:

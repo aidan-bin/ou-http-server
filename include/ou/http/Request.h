@@ -19,30 +19,29 @@ struct Request {
 	Method method{ Method::GET };
 	bool http10 = false;
 	std::string path;       // Decoded
-	std::string_view query; // Raw, must be percent-decoded
+	std::string_view query; // Still percent-encoded
 	std::vector<std::pair<std::string_view, std::string_view>> headers;
 	std::string_view body;
 
 	std::optional<sockaddr_in> clientAddr;
 
-	// Pattern route capture groups as (offset, length) into path, so they stay valid when the Request moves
+	// Capture groups as offsets into path rather than views, so they survive the Request moving
 	std::vector<std::pair<size_t, size_t>> pathParams;
-	// Names of groups 1.. of a {name} route; views the route, which outlives the request
+	// A {name} route's group names from group 1, viewing the route, which outlives the request
 	std::span<const std::string> pathParamNames;
 
-	// Parses the head without the blank line; fails with 505 for an unsupported version, else 400
+	// Parses the head up to the blank line. Fails with 505 for an unsupported version, else 400
 	[[nodiscard]] static std::expected<Request, int> parse(std::string_view head);
 
-	// Case-insensitive; the last duplicate wins
+	// Matches name case-insensitively, and the last duplicate wins
 	[[nodiscard]] std::optional<std::string_view> header(std::string_view name) const;
 	[[nodiscard]] std::optional<size_t> contentLength() const;
 
-	// Capture group index (0 = full match); nullopt if out of range
+	// Group 0 is the whole match
 	[[nodiscard]] std::optional<std::string_view> pathParam(size_t index) const;
-	// nullopt if the route has no such {name}
 	[[nodiscard]] std::optional<std::string_view> pathParam(std::string_view name) const;
 
-	// HTTP/1.1 keeps the connection open unless asked not to
+	// False for Connection: close, or HTTP/1.0 without Connection: keep-alive
 	[[nodiscard]] bool wantsKeepAlive() const;
 };
 

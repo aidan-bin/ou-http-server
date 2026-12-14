@@ -15,7 +15,7 @@ namespace ou::http {
 
 namespace {
 
-	// Reads errno, so call it before anything (like closing the socket) can overwrite it
+	// Reads errno, so call it before closing the socket or anything else that can overwrite it
 	Error sErrnoError(std::string_view step) { return { .step = std::string(step), .code = std::error_code(errno, std::system_category()) }; }
 
 	bool sIsTransientAcceptError(int error) { return error == EAGAIN || error == EWOULDBLOCK || error == ECONNABORTED || error == EINTR; }

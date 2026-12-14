@@ -10,7 +10,6 @@
 
 namespace ou::http {
 
-// Runs offload() work so it doesn't block the event loop
 class ThreadPool {
 public:
 	explicit ThreadPool(unsigned threadCount);
@@ -20,10 +19,10 @@ public:
 	ThreadPool &operator=(ThreadPool &&) = delete;
 	~ThreadPool();
 
-	// Queues job for a pool thread; dropped after stop()
+	// Queues job for a pool thread, or drops it after stop()
 	void submit(std::function<void()> job);
 
-	// Discards queued jobs, lets running ones finish, and joins; idempotent
+	// Discards queued jobs, lets running ones finish, and joins. Later calls do nothing
 	void stop();
 
 private:

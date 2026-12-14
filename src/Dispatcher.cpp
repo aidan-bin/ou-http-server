@@ -14,7 +14,7 @@ Dispatcher::Dispatcher(bool keepAlive, bool logRequests, Router router)
 Task<Response> Dispatcher::serve(Request &request, const sockaddr_in &clientAddr) const {
 	request.clientAddr = clientAddr;
 
-	// Taken before handling; middleware may rewrite the request
+	// Taken before handling, since middleware may rewrite the request
 	const bool keepAlive = keepAlive_ && request.wantsKeepAlive();
 	std::string logLine
 			= logRequests_ ? std::format("{} {} from {}", request.method, request.path, addressToString(clientAddr)) : std::string();

@@ -20,7 +20,7 @@ namespace ou::http {
 
 using Handler = std::function<Task<Response>(const Request &)>;
 
-// A Handler, or a lambda taking Extractors and returning anything IntoResponse (wrapped by extracting())
+// A Handler, or a lambda taking Extractors that gets wrapped by extracting()
 struct AnyHandler {
 	template <typename F>
 	AnyHandler(F handler) {
@@ -48,13 +48,13 @@ inline MethodHandler del(AnyHandler handler) { return { Method::DELETE, std::mov
 
 class Router {
 public:
-	// An exact path, or a pattern if it has {name} segments; re-registering a method on an exact path replaces its handler
+	// Adds an exact path, or a pattern if it has {name} segments. Re-registering a method on an exact path replaces its handler
 	Router &route(const std::string &path, std::same_as<MethodHandler> auto... handlers) {
 		(addRoute(path, std::move(handlers)), ...);
 		return *this;
 	}
 
-	// A regex, which may also use {name} segments; patterns are tried in registration order and the first match wins
+	// Adds a regex, which may also use {name} segments. Patterns are tried in registration order
 	Router &pattern(const std::string &pattern, std::same_as<MethodHandler> auto... handlers) {
 		(addPattern(pattern, std::move(handlers)), ...);
 		return *this;
@@ -63,14 +63,14 @@ public:
 	// Runs for every request, in the order added
 	Router &use(std::shared_ptr<Middleware> added);
 
-	// Answers requests that no route matches (404 by default), e.g., with StaticFiles
+	// Answers requests no route matches, 404 by default. StaticFiles is the usual choice
 	Router &fallback(Handler handler);
 
-	// Each middleware's before(), then the exact path, then patterns, then 405 if the path has routes for other methods,
-	// then the fallback, then every middleware's after(); may finish later if the handler suspends
+	// Runs each before(), the exact path, patterns, a 405 if the path has routes for other methods, the fallback,
+	// and every after(). The task finishes later if the handler suspends
 	[[nodiscard]] Task<Response> handle(Request &request) const;
 
-	// Runs every middleware's after() and drops the body for HEAD; also for a response to a request that never parsed
+	// Runs every middleware's after() and drops the body for HEAD, even for a request that never parsed
 	[[nodiscard]] Response finish(const Request &request, Response response) const;
 
 private:
@@ -88,7 +88,7 @@ private:
 
 	[[nodiscard]] Task<Response> answer(Request &request) const;
 
-	// Tries the exact path, then patterns in registration order; null if none, with the path's other methods in allowed
+	// Tries the exact path, then patterns in order. If none has this method, allowed gets the ones that exist
 	[[nodiscard]] const Handler *match(Request &request, std::set<Method> &allowed) const;
 
 	std::map<std::string, MethodHandlers> exactRoutes_;

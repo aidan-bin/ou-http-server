@@ -20,7 +20,7 @@ struct CaseInsensitiveLess {
 	[[nodiscard]] bool operator()(std::string_view lhs, std::string_view rhs) const noexcept;
 };
 
-// Parses all of text as a number; nullopt if anything is left over
+// Parses all of text as a number, failing if anything is left over
 template <std::integral T>
 [[nodiscard]] std::optional<T> parseNumber(std::string_view text, int base = 10) {
 	T value{};
@@ -31,13 +31,13 @@ template <std::integral T>
 	return value;
 }
 
-// Decodes %XX escapes, leaving invalid ones verbatim; plusAsSpace is for query and form data only
+// Decodes %XX escapes and leaves invalid ones verbatim. Only query and form data want plusAsSpace
 [[nodiscard]] std::string percentDecode(std::string_view input, bool plusAsSpace = true);
 
 // Escapes everything outside the unreserved set, leaving '/' intact so a path stays a path
 [[nodiscard]] std::string percentEncode(std::string_view input);
 
-// Splits "a=1&b=2" and percent-decodes each name and value; later duplicates win
+// Splits "a=1&b=2" and percent-decodes each name and value, and later duplicates win
 [[nodiscard]] std::map<std::string, std::string> parseQuery(std::string_view query);
 
 } // namespace ou::http

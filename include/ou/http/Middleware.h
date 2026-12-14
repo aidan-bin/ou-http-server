@@ -19,14 +19,13 @@ public:
 	Middleware &operator=(Middleware &&) = delete;
 	virtual ~Middleware() = default;
 
-	// Runs before routing and may modify `request`; a returned response skips routing
+	// Runs before routing and may modify `request`. Returning a response skips routing
 	virtual std::optional<Response> before(Request & /*request*/) { return std::nullopt; }
 
-	// Runs after every request (including short-circuited and rejected ones); may modify the final `response`
+	// Runs after every request, even short-circuited and rejected ones, and may modify the final `response`
 	virtual void after(const Request & /*request*/, Response & /*response*/) {}
 };
 
-// A middleware whose before() is `hook`
 template <std::invocable<Request &> F>
 std::shared_ptr<Middleware> before(F hook) {
 	class Before final : public Middleware {
@@ -40,7 +39,6 @@ std::shared_ptr<Middleware> before(F hook) {
 	return std::make_shared<Before>(std::move(hook));
 }
 
-// A middleware whose after() is `hook`
 template <std::invocable<const Request &, Response &> F>
 std::shared_ptr<Middleware> after(F hook) {
 	class After final : public Middleware {

@@ -12,7 +12,7 @@
 
 namespace ou::http {
 
-// Batches entries and appends them by path on each flush, so external rotation needs no reopen
+// Buffers lines and reopens the file on each flush, so log rotation needs no signal
 class AccessLog final : public Middleware {
 public:
 	struct Config {

@@ -20,13 +20,13 @@
 
 namespace ou::http {
 
-// Handler parameter type: T::extract(request) yields a T or the error Response
+// A handler parameter built by T::extract(request), which returns a T or the error Response
 template <typename T>
 concept Extractor = requires(const Request &request) {
 	{ T::extract(request) } -> std::same_as<std::expected<T, Response>>;
 };
 
-// String literal usable as a template argument, e.g., Query<"key">
+// Lets a string literal be a template argument, as in Query<"key">
 template <size_t N>
 struct FixedString {
 	// NOLINTNEXTLINE(*-avoid-c-arrays) takes a literal by design
@@ -57,7 +57,6 @@ concept ParamType = std::same_as<T, std::string> || std::integral<T>;
 
 namespace detail {
 
-	// nullopt if empty or malformed
 	template <ParamType T>
 	std::optional<T> parseParam(std::string_view text) {
 		if (text.empty())
@@ -70,7 +69,7 @@ namespace detail {
 
 } // namespace detail
 
-// Required query parameter Name, parsed as T; 400 if missing, empty, or malformed
+// Query parameter Name parsed as T. A missing, empty, or malformed value is a 400
 template <FixedString Name, ParamType T = std::string>
 struct Query {
 	T value;
@@ -86,7 +85,7 @@ struct Query {
 	}
 };
 
-// Required request header Name, parsed as T; 400 if missing, empty, or malformed
+// Header Name parsed as T, with the same 400s as Query
 template <FixedString Name, ParamType T = std::string>
 struct Header {
 	T value;
@@ -100,7 +99,7 @@ struct Header {
 	}
 };
 
-// Path<1> is a capture group, Path<"id"> an {id} segment; parsed as T, 400 if empty or malformed
+// Path<1> is a capture group and Path<"id"> an {id} segment, parsed as T like Query
 template <PathKey Key, ParamType T = std::string>
 struct Path {
 	T value;
@@ -118,7 +117,7 @@ struct Path {
 
 namespace detail {
 
-	// The request itself, or an Extractor's value; a failure is stored in error (first one wins)
+	// The request itself, or an Extractor's value. Only the first failure is kept in error
 	template <typename P>
 	P extractArg(const Request &request, std::optional<Response> &error) {
 		if constexpr (std::same_as<P, const Request &>) {
@@ -163,7 +162,7 @@ namespace detail {
 
 } // namespace detail
 
-// Adapts a lambda taking Extractors (and optionally const Request &) to a Handler; it may return anything IntoResponse, or a Task of it
+// Wraps a lambda that takes Extractors, and optionally the Request, as a Handler
 template <typename F>
 [[nodiscard]] auto extracting(F handler) {
 	return detail::extracting(std::move(handler), &F::operator());

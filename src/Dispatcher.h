@@ -9,12 +9,11 @@
 
 namespace ou::http {
 
-// Turns parsed requests into finished responses and answers ones that never parsed
 class Dispatcher {
 public:
 	Dispatcher(bool keepAlive, bool logRequests, Router router);
 
-	// Routes the request, then sets keep-alive and logs it; request must outlive the task
+	// Routes the request, then sets keep-alive and logs it. request must outlive the task
 	[[nodiscard]] Task<Response> serve(Request &request, const sockaddr_in &clientAddr) const;
 
 	// Answers a request that never parsed with status, through every middleware's after()

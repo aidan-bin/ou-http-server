@@ -49,7 +49,7 @@ namespace {
 
 TlsIo::TlsIo(const std::filesystem::path &certPath, const std::filesystem::path &keyPath)
 		: ctx_(SSL_CTX_new(TLS_server_method()), SSL_CTX_free) {
-	// TLS 1.2 is limited to ECDHE with AES-GCM; the TLS 1.3 defaults are all AEAD already
+	// Limits TLS 1.2 to ECDHE with AES-GCM. The TLS 1.3 defaults are all AEAD already
 	SSL_CTX *ctx = ctx_.get();
 	if (ctx == nullptr || SSL_CTX_set_min_proto_version(ctx, TLS1_2_VERSION) != 1 || SSL_CTX_set_cipher_list(ctx, "ECDHE+AESGCM") != 1
 	    || SSL_CTX_set1_groups_list(ctx, "X25519:prime256v1:secp384r1") != 1

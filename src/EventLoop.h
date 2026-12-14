@@ -96,7 +96,7 @@ private:
 	Connections connections_;
 	std::optional<std::chrono::steady_clock::time_point> acceptPausedUntil_;
 	uint64_t nextGeneration_ = 0;
-	// Tags resumptions requested while a handler runs; fd is -1 otherwise
+	// Tags resumptions requested while a handler runs. Its fd is -1 between handlers
 	RequestId currentRequest_;
 	std::array<char, RequestBuffer::kChunkBytes> scratch_{};
 };

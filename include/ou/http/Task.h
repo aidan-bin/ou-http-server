@@ -11,7 +11,7 @@
 
 namespace ou::http {
 
-// Eager coroutine result; a plain T converts without a frame
+// An eager coroutine result. A plain T converts to one without a coroutine frame
 template <typename T>
 class [[nodiscard]] Task {
 public:
@@ -38,7 +38,6 @@ public:
 		void unhandled_exception() noexcept { result = std::current_exception(); }
 	};
 
-	// Wraps a synchronous result; lets a plain T stand in for Task<T>
 	Task(T value) : value_(std::move(value)) {}
 
 	Task(const Task &) = delete;
@@ -50,10 +49,10 @@ public:
 			handle_.destroy();
 	}
 
-	// Whether result() can be taken; false while the coroutine is suspended
+	// False while the coroutine is suspended
 	[[nodiscard]] bool done() const noexcept { return !handle_ || handle_.done(); }
 
-	// Takes the result; rethrows the coroutine's exception
+	// Rethrows the coroutine's exception if it threw
 	[[nodiscard]] T result() {
 		if (value_)
 			return std::move(*value_);
@@ -88,7 +87,7 @@ namespace detail {
 
 } // namespace detail
 
-// Passes the task's result to next: right away if it is done, without a coroutine frame, else once it finishes
+// Passes the task's result to next once it finishes, without a coroutine frame if it already has
 template <typename T, std::invocable<T> F>
 Task<std::invoke_result_t<F &, T>> then(Task<T> task, F next) {
 	if (task.done())

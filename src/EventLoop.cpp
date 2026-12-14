@@ -92,7 +92,7 @@ void EventLoop::serve(Connections::iterator connection) {
 		close(connection);
 }
 
-// Runs the connection until it has to wait on the socket or its handler; false means close it
+// Runs the connection until it has to wait on the socket or its handler. Returns false to close it
 bool EventLoop::drive(Connection &connection) {
 	const int fd = connection.fd.get();
 
@@ -254,7 +254,7 @@ EventLoop::Connections::iterator EventLoop::close(Connections::iterator connecti
 }
 
 void EventLoop::closeIdle() {
-	// TODO: linear scan every wakeup; a timer wheel if connection counts make it show up
+	// TODO: this scans every connection on each wakeup. Use a timer wheel if that shows up in profiles
 	const auto now = std::chrono::steady_clock::now();
 	for (auto connection = connections_.begin(); connection != connections_.end();) {
 		Connection &c = connection->second;

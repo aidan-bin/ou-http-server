@@ -19,7 +19,7 @@ struct LoopContext {
 	std::chrono::seconds idleTimeout{};
 	SocketIo &io;
 	const Dispatcher &dispatcher;
-	ThreadPool *pool = nullptr; // Event loop only; null runs offload() inline
+	ThreadPool *pool = nullptr; // Event loop only. Null runs offload() inline
 };
 
 } // namespace ou::http

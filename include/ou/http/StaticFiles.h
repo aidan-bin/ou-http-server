@@ -12,21 +12,20 @@
 
 namespace ou::http {
 
-// Serves files under a directory
 class StaticFiles {
 public:
 	struct Config {
 		std::filesystem::path directory;
 		bool enableDirectoryIndexing = false;
 
-		// Total bytes of files loaded into memory at creation, which then ignore changes on disk; 0 disables
+		// Bytes of files to load into memory at creation, after which they ignore changes on disk. 0 disables it
 		size_t preloadBytes = 0;
 
-		// Skips resolving symlinks on each disk request; ".." is still rejected, but a symlink inside can point anywhere
+		// Skips resolving symlinks on each disk request. ".." is still rejected, but a symlink inside can point anywhere
 		bool skipSymlinkCheck = false;
 	};
 
-	// Fails if directory is not a directory
+	// Fails if directory is missing or not a directory
 	[[nodiscard]] static std::expected<StaticFiles, Error> create(Config config);
 
 	// Serves the file the path names, a listing of the directory it names, or an error status

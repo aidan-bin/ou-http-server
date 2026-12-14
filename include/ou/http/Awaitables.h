@@ -73,14 +73,14 @@ private:
 	}
 
 	std::function<R()> work_;
-	// Shared with the job; outlives the awaiter if the request ends first
+	// Shared with the job, so it outlives the awaiter if the request ends first
 	std::shared_ptr<std::expected<R, std::exception_ptr>> result_ = std::make_shared<std::expected<R, std::exception_ptr>>();
 };
 
-// Suspends the handler for duration; sleeps the thread if not on an event loop
+// Suspends the handler. Off an event loop, sleeps the thread instead
 [[nodiscard]] inline SleepAwaiter sleepFor(std::chrono::milliseconds duration) { return SleepAwaiter(duration); }
 
-// Runs work on the offload pool and returns its result; runs inline if not on an event loop
+// Runs work on the offload pool and returns its result. Off an event loop, runs it inline
 template <typename F>
 [[nodiscard]] auto offload(F work) {
 	return OffloadAwaiter<std::invoke_result_t<F &>>(std::move(work));

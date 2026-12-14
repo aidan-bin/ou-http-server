@@ -16,7 +16,7 @@ RequestBuffer::Status RequestBuffer::feed(std::string_view bytes) {
 	const size_t capacity = bytes_.capacity();
 	bytes_.append(bytes);
 
-	// A parsed head views the old allocation; parse it again rather than copy every header
+	// A parsed head views the old allocation, so parse it again rather than copy every header
 	if (bodyStart_ != 0 && bytes_.capacity() != capacity)
 		request_ = *parseHead();
 
@@ -51,7 +51,7 @@ RequestBuffer::Status RequestBuffer::frame() {
 			return invalid(head.error());
 		request_ = std::move(*head);
 
-		// TE with CL is a smuggling vector (RFC 9112 6.1); chunked isn't implemented
+		// TE with CL is a smuggling vector per RFC 9112 6.1, and chunked isn't implemented
 		if (request_.header("Transfer-Encoding"))
 			return invalid(request_.header("Content-Length") ? 400 : 501);
 

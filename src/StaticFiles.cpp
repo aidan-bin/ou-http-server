@@ -41,7 +41,7 @@ namespace {
 			{ ".wasm", "application/wasm" },
 	});
 
-	// Finds the filename's extension as path::extension() does; empty for a dotfile like ".html"
+	// Finds the extension the way path::extension() does, so a dotfile like ".html" has none
 	std::string_view sExtension(std::string_view path) {
 		const size_t dot = path.find_last_of("./");
 		if (dot == std::string_view::npos || path[dot] != '.' || dot == 0 || path[dot - 1] == '/')
@@ -58,7 +58,7 @@ namespace {
 		return "application/octet-stream";
 	}
 
-	// Compares whole path components (e.g., so /srv/www2 is not inside /srv/www)
+	// Compares whole components, so /srv/www2 isn't inside /srv/www
 	bool sIsWithin(const std::filesystem::path &candidate, const std::filesystem::path &root) {
 		const auto mismatched = std::ranges::mismatch(root, candidate);
 		return mismatched.in1 == root.end();
@@ -66,7 +66,7 @@ namespace {
 
 	UniqueFd sOpenReadOnly(const std::string &path) { return UniqueFd(::open(path.c_str(), O_RDONLY | O_CLOEXEC)); }
 
-	// Applies "." and ".." like lexically_normal(), without its per-segment allocations; null if ".." climbs above the root
+	// Applies "." and ".." like lexically_normal() without its per-segment allocations. Null if ".." climbs above the root
 	std::optional<std::string> sNormalizePath(std::string_view path) {
 		std::string normalized;
 		for (const auto part : std::views::split(path, '/')) {
@@ -87,7 +87,6 @@ namespace {
 		return normalized;
 	}
 
-	// Reads up to size bytes
 	std::optional<std::string> sReadFile(int fd, size_t size) {
 		std::string body(size, '\0');
 		size_t filled = 0;
@@ -175,7 +174,7 @@ struct StaticFiles::State {
 
 	void preload();
 
-	// Maps a request path to a file under the root; fails with 404, or 403 (logged) outside the root
+	// Maps a request path to a file under the root. Fails with 404, or a logged 403 outside the root
 	[[nodiscard]] std::expected<std::string, int> resolveTarget(const std::string &requestPath) const;
 
 	[[nodiscard]] Response serve(const Request &request) const;

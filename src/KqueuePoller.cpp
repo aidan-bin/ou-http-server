@@ -58,7 +58,7 @@ std::span<const int> Poller::wait(std::chrono::milliseconds timeout) {
 	ready_.clear();
 	for (const struct kevent &event : std::span(events).first(static_cast<size_t>(std::max(count, 0)))) {
 		const int fd = event.filter == EVFILT_USER ? kWake : static_cast<int>(event.ident);
-		// Read and write filters arrive as separate events; report each fd once, like epoll
+		// Read and write filters arrive as separate events, so merge them to report each fd once like epoll
 		if (!std::ranges::contains(ready_, fd))
 			ready_.push_back(fd);
 	}

@@ -33,7 +33,7 @@ public:
 
 		bool keepAlive = true;
 
-		// (Event loop only) Threads for offload() work; 0 runs it inline
+		// Threads for the event loop's offload() work. At 0 it runs inline
 		unsigned offloadThreads = 0;
 
 		// One console line per routed request
