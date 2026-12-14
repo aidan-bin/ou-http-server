@@ -125,7 +125,7 @@ inline Response respond(const Router &router, Request request) {
 	return handled.result();
 }
 
-struct ServingRoot {
+struct WebRoot {
 	TempDir root;
 
 	[[nodiscard]] Router files() const { return Router().fallback(openFiles({ .directory = root.path() })); }

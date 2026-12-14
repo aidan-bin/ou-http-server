@@ -39,13 +39,13 @@ constexpr auto kScript = std::to_array<std::string_view>({
 		"POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n",
 });
 
-struct Observed {
+struct Transcript {
 	std::vector<std::string> responses;
 	std::vector<std::string> logLines;
 };
 
 // Responses and log lines for kScript, then a peer leaving mid-request
-Observed sObserve(Server::Model model, const Router &router) {
+Transcript sRecord(Server::Model model, const Router &router) {
 	std::vector<std::string> responses;
 	const auto logLines = std::make_shared<std::vector<std::string>>();
 	log::setSink([logLines](std::string_view line) {
@@ -71,22 +71,22 @@ Observed sObserve(Server::Model model, const Router &router) {
 
 } // namespace
 
-BOOST_FIXTURE_TEST_SUITE(live, ServingRoot)
+BOOST_FIXTURE_TEST_SUITE(live, WebRoot)
 
-BOOST_AUTO_TEST_CASE(test_models_are_observably_identical) {
+BOOST_AUTO_TEST_CASE(test_models_match) {
 	root.write("a.txt", "aaa");
 	Router router = files();
 	router.route("/echo", put([](const Request &request) { return Response::plainText(200, std::string(request.body)); }));
 
-	const Observed blocking = sObserve(Server::Model::ThreadPerConnection, router);
-	const Observed eventLoop = sObserve(Server::Model::EventLoop, router);
+	const Transcript blocking = sRecord(Server::Model::ThreadPerConnection, router);
+	const Transcript eventLoop = sRecord(Server::Model::EventLoop, router);
 
 	BOOST_TEST(blocking.responses == eventLoop.responses, boost::test_tools::per_element());
 	BOOST_TEST(blocking.logLines == eventLoop.logLines, boost::test_tools::per_element());
 	BOOST_CHECK(blocking.responses.back().ends_with("aaa"));
 }
 
-BOOST_DATA_TEST_CASE(test_server_round_trip, bdata::make(kModels), model) {
+BOOST_DATA_TEST_CASE(test_round_trip, bdata::make(kModels), model) {
 	root.write("hello.txt", "hello socket");
 	root.write("large.txt", std::string(200000, 'x'));
 
@@ -116,7 +116,7 @@ BOOST_DATA_TEST_CASE(test_server_round_trip, bdata::make(kModels), model) {
 			roundTrip(port, "POST /hello.txt HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n").starts_with("HTTP/1.1 501"));
 }
 
-BOOST_DATA_TEST_CASE(test_slow_reader_gets_whole_response, bdata::make(kModels), model) {
+BOOST_DATA_TEST_CASE(test_slow_reader, bdata::make(kModels), model) {
 	constexpr size_t kSize = size_t{ 4 } * 1024 * 1024; // Past the socket buffers, forcing partial writes
 	root.write("huge.txt", std::string(kSize, 'x'));
 
@@ -130,7 +130,7 @@ BOOST_DATA_TEST_CASE(test_slow_reader_gets_whole_response, bdata::make(kModels),
 	BOOST_CHECK_EQUAL(response.size() - response.find("\r\n\r\n") - 4, kSize);
 }
 
-BOOST_AUTO_TEST_CASE(test_start_reports_failed_step) {
+BOOST_AUTO_TEST_CASE(test_port_in_use) {
 	const Server first = startServer(makeConfig());
 
 	Server::Config taken = makeConfig();
@@ -141,7 +141,7 @@ BOOST_AUTO_TEST_CASE(test_start_reports_failed_step) {
 	BOOST_CHECK(started.error().code == std::errc::address_in_use);
 }
 
-BOOST_AUTO_TEST_CASE(test_server_keeps_serving_after_a_move) {
+BOOST_AUTO_TEST_CASE(test_moved_server) {
 	root.write("hello.txt", "hello");
 	Server original = startServer(makeConfig(), files());
 	const Server moved = std::move(original);
@@ -149,7 +149,7 @@ BOOST_AUTO_TEST_CASE(test_server_keeps_serving_after_a_move) {
 	BOOST_CHECK(roundTrip(moved.port(), "GET /hello.txt HTTP/1.1\r\nHost: x\r\n\r\n").ends_with("hello"));
 }
 
-BOOST_AUTO_TEST_CASE(test_start_rejects_a_config_that_cannot_serve) {
+BOOST_AUTO_TEST_CASE(test_invalid_config) {
 	Server::Config noThreads = makeConfig();
 	noThreads.threadCount = 0;
 	BOOST_CHECK(!Server::start(noThreads));
@@ -162,47 +162,53 @@ BOOST_AUTO_TEST_CASE(test_start_rejects_a_config_that_cannot_serve) {
 BOOST_DATA_TEST_CASE(test_keep_alive, bdata::make(kModels), model) {
 	root.write("a.txt", "aaa");
 	root.write("b.txt", "bbbb");
-
 	const Server server = startServer(makeConfig(model), files());
-	const uint16_t port = server.port();
 
-	{ // Two requests down one connection
-		const Client client(port);
-		client.send("GET /a.txt HTTP/1.1\r\nHost: x\r\n\r\n");
-		const std::string first = client.receive();
-		BOOST_CHECK(first.starts_with("HTTP/1.1 200 OK"));
-		BOOST_CHECK(first.ends_with("aaa"));
+	const Client client(server.port());
+	client.send("GET /a.txt HTTP/1.1\r\nHost: x\r\n\r\n");
+	const std::string first = client.receive();
+	BOOST_CHECK(first.starts_with("HTTP/1.1 200 OK"));
+	BOOST_CHECK(first.ends_with("aaa"));
 
-		client.send("GET /b.txt HTTP/1.1\r\nHost: x\r\n\r\n");
-		BOOST_CHECK(client.receive().ends_with("bbbb"));
-	}
-
-	{ // Pipelined: both requests arrive in one write, both get answered
-		const Client client(port);
-		client.send("GET /a.txt HTTP/1.1\r\nHost: x\r\n\r\nGET /b.txt HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
-		std::string both;
-		for (std::string part = client.receive(); !part.empty(); part = client.receive())
-			both += part;
-		BOOST_CHECK(both.contains("aaaHTTP/1.1 200 OK"));
-		BOOST_CHECK(both.ends_with("bbbb"));
-	}
-
-	{ // Connection: close is honored, and the server really closes
-		const Client client(port);
-		client.send("GET /a.txt HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
-		BOOST_CHECK(client.receive().contains("Connection: close"));
-		client.checkClosed();
-	}
-
-	{ // HTTP/1.0 closes unless it asks otherwise
-		const Client client(port);
-		client.send("GET /a.txt HTTP/1.0\r\nHost: x\r\n\r\n");
-		BOOST_CHECK(client.receive().contains("Connection: close"));
-		client.checkClosed();
-	}
+	client.send("GET /b.txt HTTP/1.1\r\nHost: x\r\n\r\n");
+	BOOST_CHECK(client.receive().ends_with("bbbb"));
 }
 
-BOOST_DATA_TEST_CASE(test_keep_alive_can_be_disabled, bdata::make(kModels), model) {
+BOOST_DATA_TEST_CASE(test_pipelining, bdata::make(kModels), model) {
+	root.write("a.txt", "aaa");
+	root.write("b.txt", "bbbb");
+	const Server server = startServer(makeConfig(model), files());
+
+	const Client client(server.port());
+	client.send("GET /a.txt HTTP/1.1\r\nHost: x\r\n\r\nGET /b.txt HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
+	std::string both;
+	for (std::string part = client.receive(); !part.empty(); part = client.receive())
+		both += part;
+	BOOST_CHECK(both.contains("aaaHTTP/1.1 200 OK"));
+	BOOST_CHECK(both.ends_with("bbbb"));
+}
+
+BOOST_DATA_TEST_CASE(test_connection_close, bdata::make(kModels), model) {
+	root.write("a.txt", "aaa");
+	const Server server = startServer(makeConfig(model), files());
+
+	const Client client(server.port());
+	client.send("GET /a.txt HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
+	BOOST_CHECK(client.receive().contains("Connection: close"));
+	client.checkClosed();
+}
+
+BOOST_DATA_TEST_CASE(test_http10_closes, bdata::make(kModels), model) {
+	root.write("a.txt", "aaa");
+	const Server server = startServer(makeConfig(model), files());
+
+	const Client client(server.port());
+	client.send("GET /a.txt HTTP/1.0\r\nHost: x\r\n\r\n");
+	BOOST_CHECK(client.receive().contains("Connection: close"));
+	client.checkClosed();
+}
+
+BOOST_DATA_TEST_CASE(test_keep_alive_disabled, bdata::make(kModels), model) {
 	root.write("a.txt", "aaa");
 
 	Server::Config closing = makeConfig(model);
@@ -215,7 +221,7 @@ BOOST_DATA_TEST_CASE(test_keep_alive_can_be_disabled, bdata::make(kModels), mode
 	client.checkClosed();
 }
 
-BOOST_DATA_TEST_CASE(test_rejection_is_logged, bdata::make(kModels), model) {
+BOOST_DATA_TEST_CASE(test_rejection_logged, bdata::make(kModels), model) {
 	const std::filesystem::path logPath = root.path() / "access.log";
 
 	Router router;
@@ -232,7 +238,7 @@ BOOST_DATA_TEST_CASE(test_rejection_is_logged, bdata::make(kModels), model) {
 	BOOST_CHECK(logged[0].contains("\"-\""));
 }
 
-BOOST_DATA_TEST_CASE(test_stop_does_not_wait_for_idle_connections, bdata::make(kModels), model) {
+BOOST_DATA_TEST_CASE(test_shutdown_skips_idle, bdata::make(kModels), model) {
 	root.write("a.txt", "aaa");
 	std::optional<Server> server = startServer(makeConfig(model), files());
 
@@ -246,7 +252,7 @@ BOOST_DATA_TEST_CASE(test_stop_does_not_wait_for_idle_connections, bdata::make(k
 	BOOST_CHECK_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(2)); // idleTimeout is 10s
 }
 
-BOOST_AUTO_TEST_CASE(test_event_loop_closes_idle_connection) {
+BOOST_AUTO_TEST_CASE(test_idle_timeout) {
 	Server::Config idle = makeConfig(Server::Model::EventLoop);
 	idle.idleTimeout = std::chrono::seconds(1);
 	const Server server = startServer(idle);

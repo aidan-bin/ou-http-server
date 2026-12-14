@@ -71,32 +71,30 @@ bool sHandshakes(uint16_t port, int minVersion, int maxVersion, const char *ciph
 
 } // namespace
 
-BOOST_FIXTURE_TEST_SUITE(tls, ServingRoot)
+BOOST_FIXTURE_TEST_SUITE(tls, WebRoot)
 
-BOOST_DATA_TEST_CASE(test_tls, bdata::make(kModels), model) {
+BOOST_DATA_TEST_CASE(test_keep_alive, bdata::make(kModels), model) {
 	root.write("a.txt", "over tls");
-
 	const Server server = startServer(sWithTls(makeConfig(model)), files());
-	const uint16_t port = server.port();
 
-	{ // Keep-alive over TLS: two requests on one session
-		const TlsClient client(port);
-		client.send("GET /a.txt HTTP/1.1\r\nHost: x\r\n\r\n");
-		const std::string response = client.receive();
-		BOOST_CHECK(response.starts_with("HTTP/1.1 200 OK"));
-		BOOST_CHECK(response.ends_with("over tls"));
+	const TlsClient client(server.port());
+	client.send("GET /a.txt HTTP/1.1\r\nHost: x\r\n\r\n");
+	const std::string response = client.receive();
+	BOOST_CHECK(response.starts_with("HTTP/1.1 200 OK"));
+	BOOST_CHECK(response.ends_with("over tls"));
 
-		client.send("GET /nope HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
-		BOOST_CHECK(client.receive().starts_with("HTTP/1.1 404"));
-	}
+	client.send("GET /nope HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
+	BOOST_CHECK(client.receive().starts_with("HTTP/1.1 404"));
+}
 
-	if (model != Server::Model::EventLoop)
-		return;
+BOOST_AUTO_TEST_CASE(test_concurrent_handshakes) {
+	root.write("a.txt", "over tls");
+	const Server server = startServer(sWithTls(makeConfig(Server::Model::EventLoop)), files());
 
 	std::vector<TlsClient> clients;
 	clients.reserve(8);
 	for (int i = 0; i < 8; ++i)
-		clients.emplace_back(port);
+		clients.emplace_back(server.port());
 
 	for (const TlsClient &client : clients)
 		client.send("GET /a.txt HTTP/1.1\r\nHost: x\r\n\r\n");
@@ -105,7 +103,7 @@ BOOST_DATA_TEST_CASE(test_tls, bdata::make(kModels), model) {
 }
 
 // One TLS record larger than a read chunk: the rest waits in OpenSSL, unseen by the poller
-BOOST_DATA_TEST_CASE(test_tls_request_larger_than_a_read_chunk, bdata::make(kModels), model) {
+BOOST_DATA_TEST_CASE(test_request_larger_than_read, bdata::make(kModels), model) {
 	const auto echo = [](const Request &request) {
 		return Response::plainText(200, std::string(request.body));
 	};
@@ -117,7 +115,7 @@ BOOST_DATA_TEST_CASE(test_tls_request_larger_than_a_read_chunk, bdata::make(kMod
 	BOOST_CHECK(client.receive().ends_with(body));
 }
 
-BOOST_AUTO_TEST_CASE(test_protocol_and_cipher_policy) {
+BOOST_AUTO_TEST_CASE(test_protocol_policy) {
 	const Server server = startServer(sWithTls(makeConfig(Server::Model::EventLoop)));
 	const uint16_t port = server.port();
 
@@ -129,7 +127,7 @@ BOOST_AUTO_TEST_CASE(test_protocol_and_cipher_policy) {
 	BOOST_CHECK(!sHandshakes(port, TLS1_2_VERSION, TLS1_2_VERSION, "AES256-SHA:ECDHE-RSA-AES256-SHA:@SECLEVEL=0"));
 }
 
-BOOST_AUTO_TEST_CASE(test_start_reports_bad_certificate) {
+BOOST_AUTO_TEST_CASE(test_missing_certificate) {
 	Server::Config missing = sWithTls(makeConfig(Server::Model::EventLoop));
 	missing.tls.certPath = root.path() / "missing.pem";
 	const auto started = Server::start(missing);
@@ -138,7 +136,7 @@ BOOST_AUTO_TEST_CASE(test_start_reports_bad_certificate) {
 }
 
 // Checks the socket timeouts are set before the handshake; needs TLS, since a plain-socket handshake is a no-op
-BOOST_AUTO_TEST_CASE(test_blocking_loop_times_out_silent_tls_peer) {
+BOOST_AUTO_TEST_CASE(test_silent_peer_times_out) {
 	Server::Config silent = sWithTls(makeConfig(Server::Model::ThreadPerConnection));
 	silent.idleTimeout = std::chrono::seconds(1);
 	const Server server = startServer(silent);

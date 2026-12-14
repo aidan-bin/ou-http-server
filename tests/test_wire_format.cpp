@@ -25,7 +25,7 @@ static_assert(defaultReasonPhrase(999) == "Unknown");
 
 BOOST_AUTO_TEST_SUITE(wire_format)
 
-BOOST_AUTO_TEST_CASE(test_request_parsing) {
+BOOST_AUTO_TEST_CASE(test_parse) {
 	RequestBuffer buffer(1024);
 	BOOST_REQUIRE(buffer.feed("GET /index.html HTTP/1.1\r\n"
 	                          "Host: localhost\r\n"
@@ -62,7 +62,7 @@ constexpr auto kMalformedRequests = std::to_array<std::string_view>({
 		"GET / http/1.1\r\n\r\n",
 });
 
-BOOST_DATA_TEST_CASE(test_malformed_requests_are_rejected, bdata::make(kMalformedRequests), raw) {
+BOOST_DATA_TEST_CASE(test_malformed, bdata::make(kMalformedRequests), raw) {
 	BOOST_CHECK_EQUAL(parseHead(raw).error_or(0), 400);
 
 	RequestBuffer buffer(1024);
@@ -76,7 +76,7 @@ constexpr auto kUnsupportedVersions = std::to_array<std::string_view>({
 		"GET / HTTP/0.9\r\n\r\n",
 });
 
-BOOST_DATA_TEST_CASE(test_unsupported_versions_are_rejected_with_505, bdata::make(kUnsupportedVersions), raw) {
+BOOST_DATA_TEST_CASE(test_unsupported_version, bdata::make(kUnsupportedVersions), raw) {
 	BOOST_CHECK_EQUAL(parseHead(raw).error_or(0), 505);
 
 	RequestBuffer buffer(1024);
@@ -84,14 +84,14 @@ BOOST_DATA_TEST_CASE(test_unsupported_versions_are_rejected_with_505, bdata::mak
 	BOOST_CHECK_EQUAL(buffer.error(), 505);
 }
 
-BOOST_AUTO_TEST_CASE(test_request_headers_are_case_insensitive) {
+BOOST_AUTO_TEST_CASE(test_header_case) {
 	const Request req = parse("GET / HTTP/1.1\r\nHost: x\r\ncontent-length: 4\r\n\r\nabcd");
 	BOOST_CHECK(req.header("Content-Length").has_value());
 	BOOST_CHECK(req.header("CONTENT-LENGTH").has_value());
 	BOOST_CHECK(req.contentLength() == std::optional<size_t>(4));
 }
 
-BOOST_AUTO_TEST_CASE(test_query_string_is_split_from_path) {
+BOOST_AUTO_TEST_CASE(test_query_split) {
 	const Request req = parse("GET /kv?key=hello&flag HTTP/1.1\r\nHost: x\r\n\r\n");
 	BOOST_CHECK_EQUAL(req.path, "/kv");
 	BOOST_CHECK_EQUAL(req.query, "key=hello&flag");
@@ -131,7 +131,7 @@ BOOST_AUTO_TEST_CASE(test_percent_encoding) {
 	BOOST_CHECK(percentDecode(percentEncode(allBytes)) == allBytes);
 }
 
-BOOST_AUTO_TEST_CASE(test_keep_alive_defaults_by_version) {
+BOOST_AUTO_TEST_CASE(test_keep_alive_by_version) {
 	BOOST_CHECK(parse("GET / HTTP/1.1\r\nHost: x\r\n\r\n").wantsKeepAlive());
 	BOOST_CHECK(!parse("GET / HTTP/1.0\r\nHost: x\r\n\r\n").wantsKeepAlive());
 	BOOST_CHECK(!parse("GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n").wantsKeepAlive());
@@ -139,7 +139,7 @@ BOOST_AUTO_TEST_CASE(test_keep_alive_defaults_by_version) {
 	BOOST_CHECK(!parse("GET / HTTP/1.1\r\nHost: x\r\nConnection: TE, Close\r\n\r\n").wantsKeepAlive());
 }
 
-BOOST_AUTO_TEST_CASE(test_response_serialization) {
+BOOST_AUTO_TEST_CASE(test_serialize) {
 	Response res = Response::plainText(200, "Hello, world!");
 	res.headers["Content-Length"] = "999";
 

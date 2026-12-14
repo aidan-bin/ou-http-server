@@ -8,7 +8,7 @@ using namespace ou::http;
 
 BOOST_AUTO_TEST_SUITE(logging)
 
-BOOST_AUTO_TEST_CASE(test_sink_receives_formatted_lines) {
+BOOST_AUTO_TEST_CASE(test_sink) {
 	std::vector<std::string> lines;
 	log::setSink([&lines](std::string_view line) { lines.emplace_back(line); });
 

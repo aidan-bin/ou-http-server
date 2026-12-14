@@ -10,9 +10,9 @@
 using namespace ou::http;
 using namespace ou::test;
 
-BOOST_FIXTURE_TEST_SUITE(static_files, ServingRoot)
+BOOST_FIXTURE_TEST_SUITE(static_files, WebRoot)
 
-BOOST_AUTO_TEST_CASE(test_static_file_serving_and_mime_types) {
+BOOST_AUTO_TEST_CASE(test_content_types) {
 	root.write("page.html", "<h1>hi</h1>");
 	root.write("notes.txt", "plain");
 	root.write("blob.bin", "\x01\x02");
@@ -34,7 +34,7 @@ BOOST_AUTO_TEST_CASE(test_static_file_serving_and_mime_types) {
 	BOOST_CHECK_EQUAL(files(makeRequest("notes.txt")).statusCode, 400);
 }
 
-BOOST_AUTO_TEST_CASE(test_only_get_and_head_are_served) {
+BOOST_AUTO_TEST_CASE(test_get_and_head_only) {
 	root.write("page.txt", "hi");
 	const StaticFiles files = openFiles({ .directory = root.path() });
 
@@ -44,14 +44,14 @@ BOOST_AUTO_TEST_CASE(test_only_get_and_head_are_served) {
 	BOOST_CHECK_EQUAL(post.headers.at("Allow"), "GET, HEAD");
 }
 
-BOOST_AUTO_TEST_CASE(test_create_reports_an_unusable_directory) {
+BOOST_AUTO_TEST_CASE(test_bad_directory) {
 	root.write("file.txt", "not a directory");
 
 	BOOST_CHECK(StaticFiles::create({ .directory = root.path() / "file.txt" }).error().code == std::errc::not_a_directory);
 	BOOST_CHECK(StaticFiles::create({ .directory = root.path() / "missing" }).error().code == std::errc::no_such_file_or_directory);
 }
 
-BOOST_AUTO_TEST_CASE(test_directory_traversal_is_rejected) {
+BOOST_AUTO_TEST_CASE(test_traversal) {
 	root.write("secret.txt", "secret");
 	std::filesystem::create_directory(root.path() / "www");
 	root.write("www/public.txt", "public");
@@ -65,7 +65,7 @@ BOOST_AUTO_TEST_CASE(test_directory_traversal_is_rejected) {
 	BOOST_CHECK_EQUAL(files(parse("GET /..%2Fsecret.txt HTTP/1.1\r\nHost: x\r\n\r\n")).statusCode, 403);
 }
 
-BOOST_AUTO_TEST_CASE(test_skip_symlink_check_still_blocks_traversal) {
+BOOST_AUTO_TEST_CASE(test_traversal_without_symlink_check) {
 	root.write("secret.txt", "secret");
 	std::filesystem::create_directory(root.path() / "www");
 	root.write("www/public.txt", "public");
@@ -82,7 +82,7 @@ BOOST_AUTO_TEST_CASE(test_skip_symlink_check_still_blocks_traversal) {
 	BOOST_CHECK_EQUAL(files(parse("GET /..%2Fsecret.txt HTTP/1.1\r\nHost: x\r\n\r\n")).statusCode, 403);
 }
 
-BOOST_AUTO_TEST_CASE(test_directory_indexing_escapes_names) {
+BOOST_AUTO_TEST_CASE(test_directory_index) {
 	root.write("a<script>.txt", "x");
 	root.write("a b.txt", "x");
 	std::filesystem::create_directories(root.path() / "sub/inner");
@@ -108,7 +108,7 @@ BOOST_AUTO_TEST_CASE(test_directory_indexing_escapes_names) {
 	BOOST_CHECK(filesOn(makeRequest("/sub/inner/")).body.contains("<a href=\"/sub/\">..</a>"));
 }
 
-BOOST_AUTO_TEST_CASE(test_preloaded_files_are_served_from_memory) {
+BOOST_AUTO_TEST_CASE(test_preload) {
 	root.write("secret.txt", "secret");
 	std::filesystem::create_directories(root.path() / "www/sub");
 	root.write("www/small.txt", "small");

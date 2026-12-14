@@ -41,7 +41,7 @@ BOOST_AUTO_TEST_CASE(test_unique_fd_closes_once) {
 	BOOST_CHECK_EQUAL(errno, EBADF);
 }
 
-BOOST_AUTO_TEST_CASE(test_accept_tells_transient_errors_from_persistent_ones) {
+BOOST_AUTO_TEST_CASE(test_accept_errors) {
 	const std::expected<Listener, Error> listener = openListener(0);
 	BOOST_REQUIRE(listener);
 	sockaddr_in clientAddr{};

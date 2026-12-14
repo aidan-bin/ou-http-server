@@ -43,7 +43,7 @@ struct RoutingFixture {
 
 BOOST_FIXTURE_TEST_SUITE(routing, RoutingFixture)
 
-BOOST_AUTO_TEST_CASE(test_custom_handler_and_middleware) {
+BOOST_AUTO_TEST_CASE(test_routes_and_middleware) {
 	router.use(before(sIntercept));
 	router.route("/test", get([](const Request &) { return Response::plainText(200, "Handled by TestHandler"); }));
 	router.pattern(R"(/pattern/\d+)", get([](const Request &) { return Response::plainText(200, "Pattern handler"); }));
@@ -54,7 +54,7 @@ BOOST_AUTO_TEST_CASE(test_custom_handler_and_middleware) {
 	BOOST_CHECK_EQUAL(respond(router, makeRequest("/unknown")).statusCode, 404);
 }
 
-BOOST_AUTO_TEST_CASE(test_fallback_answers_unmatched_requests) {
+BOOST_AUTO_TEST_CASE(test_fallback) {
 	router.route("/known", get([](const Request &) { return Response::plainText(200, "known"); })).fallback([](const Request &request) {
 		return Response::plainText(404, "no " + request.path);
 	});
@@ -63,7 +63,7 @@ BOOST_AUTO_TEST_CASE(test_fallback_answers_unmatched_requests) {
 	BOOST_CHECK_EQUAL(respond(router, makeRequest("/other")).body, "no /other");
 }
 
-BOOST_AUTO_TEST_CASE(test_coroutine_handler_routes_like_any_other) {
+BOOST_AUTO_TEST_CASE(test_coroutine_routes) {
 	router.use(before(sIntercept));
 	const auto napping = [](const Request &) -> Task<Response> {
 		co_await sleepFor(std::chrono::milliseconds(1));
@@ -79,7 +79,7 @@ BOOST_AUTO_TEST_CASE(test_coroutine_handler_routes_like_any_other) {
 	BOOST_CHECK_EQUAL(respond(router, makeRequest("/middleware")).body, "Intercepted by Middleware");
 }
 
-BOOST_AUTO_TEST_CASE(test_head_reports_the_length_of_the_get_body) {
+BOOST_AUTO_TEST_CASE(test_head_content_length) {
 	const auto hello = [](const Request &) {
 		return Response::plainText(200, "hi there");
 	};
@@ -90,7 +90,7 @@ BOOST_AUTO_TEST_CASE(test_head_reports_the_length_of_the_get_body) {
 	BOOST_CHECK(head.ends_with("\r\n\r\n"));
 }
 
-BOOST_AUTO_TEST_CASE(test_multi_method_registration) {
+BOOST_AUTO_TEST_CASE(test_multiple_methods) {
 	const auto echoMethod = [](const Request &req) {
 		return Response::plainText(200, std::string(methodToString(req.method)));
 	};
@@ -102,7 +102,7 @@ BOOST_AUTO_TEST_CASE(test_multi_method_registration) {
 	BOOST_CHECK_EQUAL(respond(router, makeRequest("/multi/1", Method::DELETE)).body, "DELETE");
 }
 
-BOOST_AUTO_TEST_CASE(test_known_path_with_another_method_is_405_with_allow) {
+BOOST_AUTO_TEST_CASE(test_wrong_method_is_405) {
 	const auto ok = [](const Request &) {
 		return Response::plainText(200, "ok");
 	};
@@ -121,7 +121,7 @@ BOOST_AUTO_TEST_CASE(test_known_path_with_another_method_is_405_with_allow) {
 	BOOST_CHECK_EQUAL(respond(router, makeRequest("/elsewhere", Method::POST)).body, "fallback"); // No route for the path
 }
 
-BOOST_AUTO_TEST_CASE(test_layer_may_modify_the_final_response) {
+BOOST_AUTO_TEST_CASE(test_after_sees_final_response) {
 	router.use(after(
 			[](const Request & /*request*/, Response &response) { response.headers.emplace("X-Tag", std::to_string(response.statusCode)); }));
 	router.route("/ok", get([](const Request &) { return Response::plainText(200, "ok"); }));
@@ -172,7 +172,7 @@ BOOST_AUTO_TEST_CASE(test_named_segments) {
 	BOOST_CHECK_EQUAL(respond(router, makeRequest("/raw/1")).body, "Bad path parameter missing");
 }
 
-BOOST_AUTO_TEST_CASE(test_extracting_handler) {
+BOOST_AUTO_TEST_CASE(test_extractor_handlers) {
 	router.route("/add",
 	             get([](Query<"a", int> a, Query<"b", int> b) { return Response::plainText(200, std::to_string(a.value + b.value)); }));
 	const auto echo = [](const Request &request, Query<"name"> name) -> Task<Response> {
@@ -202,7 +202,7 @@ BOOST_AUTO_TEST_CASE(test_extracting_handler) {
 	BOOST_CHECK_EQUAL(respond(router, request).body, "Missing or bad X-Count header");
 }
 
-BOOST_AUTO_TEST_CASE(test_handler_returns_anything_into_response) {
+BOOST_AUTO_TEST_CASE(test_into_response) {
 	router.route("/text", get([](Query<"name"> name) { return "hi " + name.value; }));
 	router.route("/result", get([](Query<"n", int> n) -> std::expected<std::string, Response> {
 								 if (n.value < 0)
@@ -223,7 +223,7 @@ BOOST_AUTO_TEST_CASE(test_handler_returns_anything_into_response) {
 	BOOST_CHECK_EQUAL(call("/later", "name=ou").body, "hi ou");
 }
 
-BOOST_AUTO_TEST_CASE(test_kv_store_methods) {
+BOOST_AUTO_TEST_CASE(test_kv_store) {
 	demo::KVStore store;
 
 	Request put = makeRequest("/kv", Method::PUT);

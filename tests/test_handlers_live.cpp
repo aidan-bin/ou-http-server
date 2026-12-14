@@ -38,7 +38,7 @@ Task<Response> sSlowWork(const Request & /*request*/) {
 
 Response sFast(const Request & /*request*/) { return Response::plainText(200, "fast"); }
 
-void sCheckThrowingHandlerCloses(const Server::Config &config) {
+void sCheckThrowCloses(const Server::Config &config) {
 	Router router;
 	router.route("/throw", get([](const Request &) -> Response { throw std::runtime_error("handler failed"); }));
 	router.route("/throw-after-sleep", get([](const Request &) -> Task<Response> {
@@ -59,19 +59,17 @@ void sCheckThrowingHandlerCloses(const Server::Config &config) {
 
 } // namespace
 
-BOOST_FIXTURE_TEST_SUITE(handlers_live, ServingRoot)
+BOOST_FIXTURE_TEST_SUITE(handlers_live, WebRoot)
 
-BOOST_DATA_TEST_CASE(test_handler_exception_closes_connection, bdata::make(kModels), model) {
-	sCheckThrowingHandlerCloses(makeConfig(model));
-}
+BOOST_DATA_TEST_CASE(test_throw_closes_connection, bdata::make(kModels), model) { sCheckThrowCloses(makeConfig(model)); }
 
-BOOST_AUTO_TEST_CASE(test_handler_pool_exception_closes_connection) {
+BOOST_AUTO_TEST_CASE(test_throw_closes_pooled_connection) {
 	Server::Config pooled = makeConfig(Server::Model::EventLoop);
 	pooled.offloadThreads = 1;
-	sCheckThrowingHandlerCloses(pooled);
+	sCheckThrowCloses(pooled);
 }
 
-BOOST_DATA_TEST_CASE(test_coroutine_handler_round_trip, bdata::make(kModels), model) {
+BOOST_DATA_TEST_CASE(test_coroutine_handler, bdata::make(kModels), model) {
 	Router router;
 	router.route("/nap", get(sNap));
 	const Server server = startServer(makeConfig(model), router);
@@ -81,7 +79,7 @@ BOOST_DATA_TEST_CASE(test_coroutine_handler_round_trip, bdata::make(kModels), mo
 	BOOST_CHECK(response.ends_with("rested"));
 }
 
-BOOST_AUTO_TEST_CASE(test_event_loop_sleeps_without_holding_its_thread) {
+BOOST_AUTO_TEST_CASE(test_sleep_frees_loop) {
 	Server::Config single = makeConfig(Server::Model::EventLoop);
 	single.threadCount = 1;
 	Router router;
@@ -101,7 +99,7 @@ BOOST_AUTO_TEST_CASE(test_event_loop_sleeps_without_holding_its_thread) {
 	BOOST_CHECK_LT(std::chrono::steady_clock::now() - start, kSlowHandler * 2);
 }
 
-BOOST_AUTO_TEST_CASE(test_event_loop_survives_a_client_leaving_mid_sleep) {
+BOOST_AUTO_TEST_CASE(test_client_leaves_mid_sleep) {
 	Server::Config single = makeConfig(Server::Model::EventLoop);
 	single.threadCount = 1;
 	Router router;
@@ -117,7 +115,7 @@ BOOST_AUTO_TEST_CASE(test_event_loop_survives_a_client_leaving_mid_sleep) {
 	BOOST_CHECK(roundTrip(server.port(), "GET /fast HTTP/1.1\r\nHost: x\r\n\r\n").ends_with("fast"));
 }
 
-BOOST_AUTO_TEST_CASE(test_handler_pool_keeps_slow_work_off_the_loop) {
+BOOST_AUTO_TEST_CASE(test_offload_frees_loop) {
 	Server::Config pooled = makeConfig(Server::Model::EventLoop);
 	pooled.offloadThreads = 2;
 	pooled.threadCount = 1;
@@ -137,7 +135,7 @@ BOOST_AUTO_TEST_CASE(test_handler_pool_keeps_slow_work_off_the_loop) {
 	BOOST_CHECK(slow.receive().ends_with("slow"));
 }
 
-BOOST_AUTO_TEST_CASE(test_handler_pool_stop_discards_queued_jobs) {
+BOOST_AUTO_TEST_CASE(test_shutdown_discards_queued_jobs) {
 	Server::Config pooled = makeConfig(Server::Model::EventLoop);
 	pooled.offloadThreads = 1;
 	Router router;
